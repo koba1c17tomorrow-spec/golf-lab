@@ -86,14 +86,12 @@ function evaluate(cause, observation) {
   return {
     ...cause, rating, supported, unexplained, conflicts, score,
     paths: physicalEdges.filter(edge => edge.from === cause.id || edge.to === cause.id),
-    requiresMeasurement: weakened,
     movementCandidates: motionByTarget.get(cause.id),
   };
 }
 
 function combinations(candidates, observation) {
-  const result = [];
-  const seenCoverage = new Set();
+  const byCoverage = new Map();
   const best = candidates.slice(0, 14);
   for (const [index, first] of best.entries()) {
     for (const second of best.slice(index + 1)) {
@@ -107,12 +105,10 @@ function combinations(candidates, observation) {
       const betterSingle = candidates.some(candidate => [...ids].every(id => candidate.supported.includes(id)));
       if (betterSingle) continue;
       const signature = [...ids].sort().join('/');
-      if (seenCoverage.has(signature)) continue;
-      seenCoverage.add(signature);
       const weakened = pairing.type === '条件付き両立' || observation.strongWind || observation.shot === null ||
         (observation.height === 'heightUnknown' && [first, second].some(item => ['I','L','S','V'].includes(item.category))) ||
         [first, second].some(item => item.applicabilityConditions.some(condition => condition.includes('計測')));
-      result.push({
+      const hypothesis = {
         id: first.id + '+' + second.id, name: first.name + ' ＋ ' + second.name,
         description: '別々の症状を補う組み合わせ。両方が同時に成立するかを確認する。',
         rating: weakened ? '条件付きで整合' : '複数症状に整合',
@@ -124,10 +120,13 @@ function combinations(candidates, observation) {
         refutationConditions: [...first.refutationConditions, ...second.refutationConditions],
         sourceIds: [...new Set([...first.sourceIds, ...second.sourceIds])], components: [first.id, second.id],
         evidenceType: '独自推論',
-      });
+      };
+      if ((byCoverage.get(signature)?.score ?? -Infinity) < hypothesis.score) {
+        byCoverage.set(signature, hypothesis);
+      }
     }
   }
-  return result.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, 3);
+  return [...byCoverage.values()].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, 3);
 }
 
 export function diagnose(input) {
