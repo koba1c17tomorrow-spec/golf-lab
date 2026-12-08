@@ -91,3 +91,13 @@ summary, nav a {
   margin-block: 12px;
   overflow-wrap: anywhere;
 }
+.drill-diagram {
+  display: block;
+  width: min(100%, 240px);
+  margin-block: 8px;
+  border: 1px solid #dce5df;
+  border-radius: 8px;
+  fill: #19372c;
+  background: #f2f5f2;
+  font-size: 12px;
+}

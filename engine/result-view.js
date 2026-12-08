@@ -18,6 +18,7 @@ function explanation(item) {
       <dt>説明できない症状</dt><dd>${item.unexplained.map(observationLabel).join('、') || '入力された症状の範囲では該当なし'}</dd>
       ${item.conflicts.length ? `<dt>条件内で逆方向の観測</dt><dd>${item.conflicts.map(observationLabel).join('、')}</dd>` : ''}
       ${item.applicabilityConditions.length ? `<dt>成立条件</dt><dd>${list(item.applicabilityConditions)}</dd>` : ''}
+      ${item.courseChecks ? `<dt>コース上の確認</dt><dd>${list(item.courseChecks)}</dd>` : ''}
       <dt>検証方法</dt><dd>${list(item.verificationMethods)}</dd>
       <dt>仮説を弱める観測</dt><dd>${list(item.refutationConditions)}</dd>
       ${item.sideEffects ? `<dt>修正の副作用</dt><dd>${list(item.sideEffects)}</dd>` : ''}
@@ -36,16 +37,27 @@ function movement({ motion, edge }) {
 
 function causeDetails(item) {
   const linked = item.movementCandidates || [];
-  return `<details><summary>${item.id} ${item.name} <span class="tag">${item.rating} · ${item.evidenceType}</span></summary>
+  return `<details data-cause="${item.id}"><summary>${item.id} ${item.name} <span class="tag">${item.rating} · ${item.evidenceType}</span></summary>
     <div class="tree">${explanation(item)}
       ${linked.length ? `<p class="tag">L4–L5 動作・設定の仮説</p>
         <p class="muted">下の候補は観測した球筋だけでは判断できません。</p>${linked.map(movement).join('')}` : ''}
     </div></details>`;
 }
 
+const drillDiagrams = {
+  D01: ['同じ目標線に対して出球を左右に打ち分ける',
+    '<path d="M120 83V15" class="target-line"/><path d="M120 83L80 15M120 83L160 15" class="flight-line"/><circle cx="120" cy="83" r="4"/>'],
+  D05: ['球なしの素振りでフォーム材の横を通過する',
+    '<rect x="139" y="36" width="54" height="18" rx="9" fill="#95c8a6"/><path d="M29 78Q110 84 174 64" class="flight-line"/><text x="123" y="27">フォーム材</text>'],
+  D08: ['ティーの高さだけを変えて比較する',
+    '<path d="M48 78H192M79 78V51M161 78V37" class="target-line"/><circle cx="79" cy="43" r="8"/><circle cx="161" cy="29" r="8"/><text x="58" y="20">基準</text><text x="168" y="20">比較</text>'],
+};
+
 function drillDetails(drill, recommended) {
+  const diagram = drillDiagrams[drill.id];
   return `<details id="drill-${drill.id}"><summary>${drill.name}${recommended ? '（今回の候補）' : ''}</summary>
     <p>${mark(drill.purpose)}</p>
+    ${diagram ? `<svg class="drill-diagram" viewBox="0 0 240 96" role="img" aria-label="${diagram[0]}">${diagram[1]}</svg>` : ''}
     <dl class="explanation">
       <dt>用具</dt><dd>${mark(drill.equipment)}</dd>
       <dt>手順</dt><dd><ol>${drill.steps.map(step => `<li>${mark(step)}</li>`).join('')}</ol></dd>
