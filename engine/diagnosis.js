@@ -1,3 +1,4 @@
+import { physicalEdges, relation } from '../data/physics.js';
 import { motionCauses, physicalCauses } from '../data/causes.js';
 
 export const names = ['プルフック','フック','プッシュフック','プル','ストレート','プッシュ','プルスライス','スライス','プッシュスライス'];
@@ -84,6 +85,8 @@ function evaluate(cause, observation) {
     Number(weakened) * 0.25 - Number(secondary.has(cause.id)) * 0.5;
   return {
     ...cause, rating, supported, unexplained, conflicts, score,
+    paths: physicalEdges.filter(edge => edge.from === cause.id || edge.to === cause.id),
+    requiresMeasurement: weakened,
     movementCandidates: motionByTarget.get(cause.id),
   };
 }
@@ -94,6 +97,8 @@ function combinations(candidates, observation) {
   const best = candidates.slice(0, 14);
   for (const [index, first] of best.entries()) {
     for (const second of best.slice(index + 1)) {
+      const pairing = relation(first.id, second.id);
+      if (pairing.type === '排他' || pairing.type === '同一因果経路') continue;
       if (first.category === 'E' || second.category === 'E' ||
         secondary.has(first.id) || secondary.has(second.id)) continue;
       if (!first.supported.some(id => !second.supported.includes(id)) ||
@@ -104,7 +109,7 @@ function combinations(candidates, observation) {
       const signature = [...ids].sort().join('/');
       if (seenCoverage.has(signature)) continue;
       seenCoverage.add(signature);
-      const weakened = observation.strongWind || observation.shot === null ||
+      const weakened = pairing.type === '条件付き両立' || observation.strongWind || observation.shot === null ||
         (observation.height === 'heightUnknown' && [first, second].some(item => ['I','L','S','V'].includes(item.category))) ||
         [first, second].some(item => item.applicabilityConditions.some(condition => condition.includes('計測')));
       result.push({
@@ -112,7 +117,9 @@ function combinations(candidates, observation) {
         description: '別々の症状を補う組み合わせ。両方が同時に成立するかを確認する。',
         rating: weakened ? '条件付きで整合' : '複数症状に整合',
         supported: [...ids], unexplained: [...observation.symptoms].filter(id => !ids.has(id)), conflicts: [],
-        applicabilityConditions: [...new Set([...first.applicabilityConditions, ...second.applicabilityConditions])],
+        applicabilityConditions: [...new Set([...first.applicabilityConditions, ...second.applicabilityConditions, pairing.condition].filter(Boolean))],
+        pairing: pairing.type,
+        score: first.score + second.score - (weakened ? 0.75 : 0.35),
         verificationMethods: [...first.verificationMethods, ...second.verificationMethods],
         refutationConditions: [...first.refutationConditions, ...second.refutationConditions],
         sourceIds: [...new Set([...first.sourceIds, ...second.sourceIds])], components: [first.id, second.id],
@@ -120,7 +127,7 @@ function combinations(candidates, observation) {
       });
     }
   }
-  return result.sort((a, b) => b.supported.length - a.supported.length).slice(0, 3);
+  return result.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, 3);
 }
 
 export function diagnose(input) {
@@ -144,8 +151,17 @@ export function diagnose(input) {
 
   const gear = candidates.find(item => item.id === (observation.bend > 0 ? 'I01' : 'I02'));
   const combined = combinations(candidates, observation);
-  const top = [...new Set([candidates[0], combined[0], gear, ...candidates])].filter(Boolean).slice(0, 3);
-  return { observation, top, candidates, combinations: combined, evaluations, notes };
+  const individual = candidates[0];
+  const complementary = combined.find(item => item.score > (individual?.score ?? 0));
+  const curvature = candidates.find(item => item.id === (observation.bend > 0 ? 'F03' : 'F04'));
+  const alternatives = curvature && gear ? [curvature, gear] : [];
+  const distinct = candidates.filter(item => !individual || item === individual ||
+    relation(item.id, individual.id).type !== '同一因果経路');
+  const top = [...new Set([individual, ...alternatives, complementary, ...distinct])]
+    .filter(Boolean).slice(0, 3);
+  if (alternatives.length) notes.push('フェイストゥパスと左右打点は、球筋だけでは切り分けられない競合仮説です。');
+  const observed = [...observation.symptoms].map(observationLabel);
+  return { observation, top, candidates, combinations: combined, evaluations, notes, observed, alternatives };
 }
 
 export const observationLabel = id => labels[id];
