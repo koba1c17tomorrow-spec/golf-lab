@@ -166,6 +166,10 @@ test('方向・高さ・距離が不明なら検証行動を強制せず、成�
   const records = [{ intervention: { id: 'IA02', sessionId: 'a', outcome: '変化なし' } }];
   assert.notEqual(recommend(base, diagnose(base), { records, sessionId: 'a' }).id, 'IA02');
   assert.equal(recommend(base, diagnose(base), { records, sessionId: 'b' }).id, 'IA02');
+  const top = { ...base, height: 'トップ・チョロ' };
+  const repeated = ['IA07','IA10'].map(id => ({ intervention: { id, sessionId: 'a', outcome: '変化なし' } }));
+  assert.equal(recommend(top, diagnose(top), { records: repeated, sessionId: 'a' }).id, 'observe');
+  assert.equal(recommend(top, diagnose(top), { records: repeated, sessionId: 'b' }).id, 'IA07');
 });
 
 test('客観比較で逆ミス・交絡・混合・複数球での改善を区別する', async () => {

@@ -50,10 +50,17 @@ export function recommend(input, diagnosis, { records = [], sessionId } = {}) {
       Number(item.id === preferred) * (strongWind || contact ? 8 : 3) + Number(diagnosticMatch) -
       review.failed * 9 - Number(review.adverse) * 3 - Number(review.reproducible) * 2 - order / 100;
     if (input.repeat === '同じミス頻発' && item.interventionLevel === 'A' && !review.failed) score += 1;
-    return { item, score };
+    return { item, score, failed: review.failed };
   });
   scored.sort((a,b) => b.score - a.score);
-  return recommendation(scored[0].item);
+  const next = scored.find(candidate => candidate.failed === 0);
+  if (next) return recommendation(next.item);
+  return {
+    id: 'observe', action: '変更を戻し、同じ条件で次の球の出方を観察する。',
+    reason: 'このセッションで試せるコース向けの変更からは、まだ改善が再現していません。',
+    supports: '練習場で別の仮説を比較するか、条件をそろえて新しいセッションで試せます。',
+    reset: '最後に変更した一項目を比較前の状態に戻してください。', management,
+  };
 }
 
 export function practiceRecommendations(diagnosis) {
