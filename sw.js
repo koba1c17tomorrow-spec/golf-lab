@@ -1,9 +1,11 @@
-const VERSION = '041';
+const VERSION = '050';
 const scope = self.registration.scope;
 const prefix = `driver-lab:${scope}:`;
 const cacheName = prefix + VERSION;
 const entry = new URL('index.html', scope).href;
-const files = ['index.html', 'app.js', 'styles.css', 'pwa.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']
+const files = ['index.html', 'app.js', 'styles.css', 'pwa.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
+  'data/causes.js', 'data/glossary.js', 'data/drills.js', 'data/sources.js',
+  'engine/diagnosis.js', 'engine/recommendation.js', 'engine/result-view.js']
   .map(file => new URL(file, scope).href);
 const cacheKeys = new Set(files);
 

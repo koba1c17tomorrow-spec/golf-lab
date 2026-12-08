@@ -60,3 +60,34 @@ summary, nav a {
 #result {
   scroll-margin-top: max(12px, env(safe-area-inset-top));
 }
+
+#result h3 {
+  margin: 12px 0 6px;
+  font-size: 16px;
+}
+#result .action h3 {
+  margin-top: 0;
+}
+#result details > summary {
+  overflow-wrap: anywhere;
+}
+.top-hypotheses, .explanation ul, .explanation ol {
+  padding-inline-start: 20px;
+}
+.top-hypotheses li {
+  padding-block: 4px;
+}
+.explanation dt {
+  font-size: 13px;
+  font-weight: bold;
+}
+.explanation dd {
+  margin: 0 0 8px;
+}
+.explanation dd ul, .explanation dd ol {
+  margin: 2px 0;
+}
+#diagnosis-sources li {
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
