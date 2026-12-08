@@ -56,6 +56,7 @@ function pendingView(pending, item, mode) {
         ${outcomes.map(result => `<option${pending.factors.impression === result ? ' selected' : ''}>${result}</option>`).join('')}
       </select></label>
     </fieldset>
+    <p id="trial-save-error" role="status"></p>
     <button class="primary" data-trial="record"${pending.entered ? '' : ' disabled'}>対策後の球を記録</button>
     <button data-trial="cancel">この比較を中止</button>
   </section>`;

@@ -431,3 +431,26 @@ appTest('初回プリキャッシュの途中では準備中を表示する', as
   site.releaseIcon();
   await ready(page);
 });
+
+appTest('端末への書き込みに失敗しても比較結果を再試行でき、履歴を重複登録しない', async ({ page, site }) => {
+  await page.goto(site.url);
+  await choose(page, 8);
+  await page.locator('#save').tap();
+  await page.getByRole('button', { name: 'この対策を試す' }).tap();
+  await choose(page, 4);
+  await page.evaluate(() => {
+    window.originalSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'driverlab03') throw new DOMException('Storage full', 'QuotaExceededError');
+      return window.originalSetItem.call(this, key, value);
+    };
+  });
+  const save = page.getByRole('button', { name: '対策後の球を記録' });
+  await save.tap();
+  await expect(page.locator('#trial-save-error')).toContainText('入力は保持');
+  await expect(page.locator('#log > li')).toHaveCount(1);
+  await page.evaluate(() => { Storage.prototype.setItem = window.originalSetItem; });
+  await save.tap();
+  await expect(page.locator('#log > li')).toHaveCount(2);
+  await expect(page.locator('#trial-summary')).toContainText('改善');
+});
