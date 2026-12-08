@@ -2,7 +2,7 @@ name: Test and deploy GOLF LAB
 
 on:
   push:
-    branches: [main, 'phase-1/**', 'feat/phase-2-diagnosis-engine', 'feat/phase-3-intervention']
+    branches: [main, 'phase-1/**', 'feat/phase-2-diagnosis-engine', 'feat/phase-3-intervention', 'release/**']
   pull_request:
     branches: [main]
   workflow_dispatch:

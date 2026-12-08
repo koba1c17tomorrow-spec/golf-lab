@@ -139,3 +139,13 @@ summary, nav a {
 #trial-panel .primary, #trial-panel button + button {
   margin-block: 6px;
 }
+
+button:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+#trial-input-hint {
+  padding: 8px;
+  border-radius: 8px;
+  background: #e0f1e7;
+}

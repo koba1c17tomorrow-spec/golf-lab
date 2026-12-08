@@ -136,5 +136,5 @@ export function renderTrial(state, diagnosis, session, records, namesById) {
         <p>${mark(item.action)}</p>${interventionDetails(item)}
         ${canRetry(reviewAttempts(records, session.id, item.id)) ? `<button data-trial="start" data-intervention="${item.id}">成立条件を確認済み・比較を始める</button>` : ''}</details>`).join('')}
     </details>` : ''}` : ''}
-    ${last ? '<button data-trial="new">新しい検証セッション</button>' : ''}`;
+    ${last && !needsReset ? '<button data-trial="new">新しい検証セッション</button>' : ''}`;
 }

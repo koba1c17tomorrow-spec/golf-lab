@@ -1,4 +1,4 @@
-const VERSION = '060';
+const VERSION = '061';
 const scope = self.registration.scope;
 const prefix = `driver-lab:${scope}:`;
 const cacheName = prefix + VERSION;

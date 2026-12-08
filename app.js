@@ -1,17 +1,17 @@
 import { causes } from './data/causes.js';
 import { interventionById } from './data/interventions.js';
-import { evaluateAttempt, outcomes, snapshot } from './engine/intervention-session.js';
+import { adverseOutcome, canRetry, evaluateAttempt, outcomes, reviewAttempts, snapshot } from './engine/intervention-session.js';
 import { historyDetail, interventionDetails, renderTrial } from './engine/intervention-view.js';
 import { glossary as terms } from './data/glossary.js';
 import { diagnose, names, options as opts } from './engine/diagnosis.js';
 import { recommend } from './engine/recommendation.js';
 import { mark, renderResult } from './engine/result-view.js';
 
-let state = { shot: 8, height: '通常', dist: '不明', repeat: '単発・不明', wind: '弱風・不明' };
 const $ = id => document.getElementById(id);
 const namesById = new Map(causes.map(cause => [cause.id, cause.name]));
 const sessionKey = 'golf-lab-intervention-session';
 const unknownShot = { shot: null, height: '不明', dist: '不明', repeat: '単発・不明', wind: '弱風・不明' };
+let state = { ...unknownShot };
 const newId = () => crypto.randomUUID();
 const newSession = mode => ({ id: newId(), mode, pending: null });
 let session = newSession('course');
@@ -45,12 +45,19 @@ function jump(id) {
 
 function render() {
   const diagnosis = diagnose(state);
-  const advice = recommend(state, diagnosis, { records, sessionId: session.id });
+  const advice = recommend(state, diagnosis, { records, sessionId: session.id, resetAttemptId: session.resetAttemptId });
   $('result').innerHTML = renderResult(state, diagnosis, advice, {
     adviceDetails: advice.canTry ? interventionDetails(advice) : '',
     flow: renderTrial(state, diagnosis, session, records, namesById),
     pending: Boolean(session.pending),
   });
+  const enteringTrialResult = session.pending && !session.pending.collectingBaseline;
+  $('shot-heading').textContent = enteringTrialResult ? '対策後の球を入力' : '出球と曲がり';
+  $('show-result').textContent = enteringTrialResult ? '記録内容を確認' : '診断結果を見る';
+  $('trial-input-hint').hidden = !enteringTrialResult;
+  $('save').disabled = Boolean(session.pending) ||
+    (state.shot === null && state.height === '不明' && state.dist === '不明');
+  $('undo').disabled = $('clear').disabled = Boolean(session.pending) || records.length === 0;
   $('practice-inputs').hidden = session.mode !== 'practice';
   for (const button of document.querySelectorAll('[data-mode]')) {
     button.setAttribute('aria-pressed', button.dataset.mode === session.mode);
@@ -103,8 +110,9 @@ function readPractice() {
   state.practice = practice;
 }
 
-function changedShot() {
+function changedShot(observed = false) {
   if (session.pending) {
+    if (observed) session.pending.entered = true;
     session.draft = snapshot(state);
     persistSession();
   }
@@ -133,24 +141,33 @@ $('result').addEventListener('click', event => {
   const action = button.dataset.trial;
   const pending = session.pending;
   const last = records.findLast(record => record.intervention?.sessionId === session.id);
+  const latestTrial = last?.intervention;
+  const needsReset = latestTrial && adverseOutcome(latestTrial.outcome) &&
+    latestTrial.attemptId !== session.resetAttemptId;
+  if (action === 'reset' && needsReset) session.resetAttemptId = latestTrial.attemptId;
+  if (needsReset && ['start','repeat','new'].includes(action)) return;
   if (action === 'start') {
     const item = interventionById.get(button.dataset.intervention);
-    if (!item || (item.interventionLevel === 'C' && session.mode !== 'practice') || pending) return;
+    if (!item || (item.interventionLevel === 'C' && session.mode !== 'practice') || pending ||
+        !canRetry(reviewAttempts(records, session.id, item.id))) return;
     const collectingBaseline = session.mode === 'practice';
     session.pending = {
-      attemptId: newId(), comparisonId: newId(), interventionId: item.id, baseline: [snapshot(state)], collectingBaseline, factors: {},
+      attemptId: newId(), comparisonId: newId(), interventionId: item.id, baseline: [snapshot(state)], collectingBaseline, factors: {}, entered: false,
     };
     if (!collectingBaseline) applyState(unknownShot);
   }
   if (action === 'baseline' && pending?.collectingBaseline) pending.baseline.push(snapshot(state));
   if (action === 'begin' && pending?.collectingBaseline) {
     pending.collectingBaseline = false;
+    pending.entered = false;
     applyState(unknownShot);
   }
-  if (action === 'repeat' && last && !pending) {
+  if (action === 'repeat' && last && !pending &&
+      canRetry(reviewAttempts(records, session.id, latestTrial.id, latestTrial.comparisonId)) &&
+      canRetry(reviewAttempts(records, session.id, latestTrial.id))) {
     session.pending = {
       attemptId: newId(), comparisonId: last.intervention.comparisonId, interventionId: last.intervention.id, baseline: last.intervention.baseline,
-      collectingBaseline: false, factors: {},
+      collectingBaseline: false, factors: {}, entered: false,
     };
     applyState(unknownShot);
   }
@@ -158,7 +175,7 @@ $('result').addEventListener('click', event => {
     jump('shot-input');
     return;
   }
-  if (action === 'record' && pending && !pending.collectingBaseline) {
+  if (action === 'record' && pending?.entered && !pending.collectingBaseline) {
     const after = snapshot(state);
     const outcome = evaluateAttempt(pending.baseline, after, pending.factors);
     records.push({ ...after, at: new Date().toISOString(), intervention: {
@@ -204,18 +221,32 @@ $('show-result').onclick = () => {
   $('result').focus({ preventScroll: true });
   $('result').scrollIntoView({ block: 'start' });
 };
-for(let k in opts)$(k).innerHTML=opts[k].map(v=>`<button data-key="${k}" data-val="${v}">${v}</button>`).join('');document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.shot!==undefined){state.shot=+b.dataset.shot;changedShot()}if(b.dataset.key){state[b.dataset.key]=b.dataset.val;changedShot()}if(b.dataset.term){$('mt').textContent=b.dataset.term;$('md').textContent=terms[b.dataset.term];$('modal').showModal()}});$('unknown').onclick=()=>{state.shot=null;changedShot()};function dict(){let q=$('search').value; $('dictionary').innerHTML=Object.entries(terms).filter(([k,v])=>(k+v).includes(q)).map(([k,v])=>`<details><summary>${k}</summary><p>${v}</p></details>`).join('')};$('search').oninput=dict;let records=[];try{const saved=JSON.parse(localStorage.getItem('driverlab03'));if(Array.isArray(saved))records=saved}catch(e){}function persist(){try{localStorage.setItem('driverlab03',JSON.stringify(records));$('storage').textContent='このブラウザ内に保存（閲覧環境により消える場合あり）'}catch(e){$('storage').textContent='保存不可：この画面を閉じると記録は消える可能性があります。'} }function trend(){const recent=records.slice(-10);let known=recent.filter(r=>Number.isInteger(r.shot)&&r.shot>=0&&r.shot<9&&!['テンプラ','トップ・チョロ'].includes(r.height)&&r.wind!=='強風あり');let n=known.length;let left=known.filter(r=>r.shot<3).length,right=known.filter(r=>r.shot>5).length,sl=known.filter(r=>r.shot%3===0).length,sr=known.filter(r=>r.shot%3===2).length;let short=recent.filter(r=>r.dist==='短い').length,high=recent.filter(r=>r.height==='テンプラ').length,low=recent.filter(r=>r.height==='トップ・チョロ').length;let tips=[];if(n>=3){if(right>=2&&left>=2)tips.push('左右両方に曲がる：フェース・軌道・打点の再現性を確認。');else if(right/n>=.6)tips.push('右曲がりが多い：相対的なフェース開き、またはヒール打点を検証。');else if(left/n>=.6)tips.push('左曲がりが多い：相対的なフェース閉じ、またはトゥ打点を検証。');if(sr/n>=.6)tips.push('右出球が多い：アライメントとフェース角を確認。');if(sl/n>=.6)tips.push('左出球が多い：アライメントとフェース角を確認。');}if(high&&low)tips.push('テンプラとチョロが混在：上下打点やスイング半径の再現性を確認。');if(short>=3)tips.push('距離不足が複数回：芯外し、初速、スピン、風を切り分ける。');$('trend').innerHTML=`<b>直近${recent.length}球の傾向</b><p>方向分析対象 ${n}球（強風・極端な接触ミス・方向不明を除外）</p><p>左曲がり ${left} / 右曲がり ${right} / 曲がり小 ${n-left-right}球</p><p>距離不足 ${short} / テンプラ ${high} / チョロ ${low}球</p>${n<3?'<p>方向分析には最低3球を記録してください。</p>':''}${tips.map(t=>'<p>'+mark(t)+'</p>').join('')}<small>60%は暫定の傾向表示閾値。原因確率ではない。</small>`;}function log(){trend(); $('log').innerHTML=records.slice().reverse().map(r=>`<li>${r.shot===null?'方向不明':names[r.shot]} / ${r.height} / 距離：${r.dist}${historyDetail(r)}</li>`).join('')||'<li>記録なし</li>';persist()}$('save').onclick=()=>{records.push({...state,at:new Date().toISOString()});log()};$('clear').onclick=()=>{if(confirm('記録をすべて消去しますか？')){records=[];session=newSession(session.mode);persistSession();log();render()}} ;$('undo').onclick=()=>{records.pop();log();render()};$('export').onclick=()=>{let csv='日時,球筋,高さ,距離,再現性,風\r\n'+records.map(r=>[r.at||'',r.shot==null?'方向不明':names[r.shot],r.height,r.dist,r.repeat,r.wind].join(',')).join('\r\n');let u=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));let a=document.createElement('a');a.href=u;a.download='golf-lab-shots.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+for(let k in opts)$(k).innerHTML=opts[k].map(v=>`<button data-key="${k}" data-val="${v}">${v}</button>`).join('');document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.shot!==undefined){state.shot=+b.dataset.shot;changedShot(true)}if(b.dataset.key){state[b.dataset.key]=b.dataset.val;changedShot(['height','dist'].includes(b.dataset.key))}if(b.dataset.term){$('mt').textContent=b.dataset.term;$('md').textContent=terms[b.dataset.term];$('modal').showModal()}});$('unknown').onclick=()=>{state.shot=null;changedShot(true)};function dict(){let q=$('search').value; $('dictionary').innerHTML=Object.entries(terms).filter(([k,v])=>(k+v).includes(q)).map(([k,v])=>`<details><summary>${k}</summary><p>${v}</p></details>`).join('')};$('search').oninput=dict;let records=[];try{const saved=JSON.parse(localStorage.getItem('driverlab03'));if(Array.isArray(saved))records=saved}catch(e){}function persist(){try{localStorage.setItem('driverlab03',JSON.stringify(records));$('storage').textContent='このブラウザ内に保存（閲覧環境により消える場合あり）'}catch(e){$('storage').textContent='保存不可：この画面を閉じると記録は消える可能性があります。'} }function trend(){const recent=records.slice(-10);let known=recent.filter(r=>Number.isInteger(r.shot)&&r.shot>=0&&r.shot<9&&!['テンプラ','トップ・チョロ'].includes(r.height)&&r.wind!=='強風あり');let n=known.length;let left=known.filter(r=>r.shot<3).length,right=known.filter(r=>r.shot>5).length,sl=known.filter(r=>r.shot%3===0).length,sr=known.filter(r=>r.shot%3===2).length;let short=recent.filter(r=>r.dist==='短い').length,high=recent.filter(r=>r.height==='テンプラ').length,low=recent.filter(r=>r.height==='トップ・チョロ').length;let tips=[];if(n>=3){if(right>=2&&left>=2)tips.push('左右両方に曲がる：フェース・軌道・打点の再現性を確認。');else if(right/n>=.6)tips.push('右曲がりが多い：相対的なフェース開き、またはヒール打点を検証。');else if(left/n>=.6)tips.push('左曲がりが多い：相対的なフェース閉じ、またはトゥ打点を検証。');if(sr/n>=.6)tips.push('右出球が多い：アライメントとフェース角を確認。');if(sl/n>=.6)tips.push('左出球が多い：アライメントとフェース角を確認。');}if(high&&low)tips.push('テンプラとチョロが混在：上下打点やスイング半径の再現性を確認。');if(short>=3)tips.push('距離不足が複数回：芯外し、初速、スピン、風を切り分ける。');$('trend').innerHTML=`<b>直近${recent.length}球の傾向</b><p>方向分析対象 ${n}球（強風・極端な接触ミス・方向不明を除外）</p><p>左曲がり ${left} / 右曲がり ${right} / 曲がり小 ${n-left-right}球</p><p>距離不足 ${short} / テンプラ ${high} / チョロ ${low}球</p>${n<3?'<p>方向分析には最低3球を記録してください。</p>':''}${tips.map(t=>'<p>'+mark(t)+'</p>').join('')}<small>60%は暫定の傾向表示閾値。原因確率ではない。</small>`;}function log(){trend(); $('log').innerHTML=records.slice().reverse().map(r=>`<li>${r.shot===null?'方向不明':names[r.shot]} / ${r.height} / 距離：${r.dist}${historyDetail(r)}</li>`).join('')||'<li>記録なし</li>';persist()}$('save').onclick=()=>{if($('save').disabled)return;records.push({...state,at:new Date().toISOString()});log();render()};$('clear').onclick=()=>{if(!$('clear').disabled && confirm('記録をすべて消去しますか？')){records=[];session=newSession(session.mode);persistSession();log();render()}} ;$('undo').onclick=()=>{if(!$('undo').disabled && confirm('直近の記録を1件削除しますか？')){records.pop();log();render()}};$('export').onclick=()=>{let csv='日時,球筋,高さ,距離,再現性,風\r\n'+records.map(r=>[r.at||'',r.shot==null?'方向不明':names[r.shot],r.height,r.dist,r.repeat,r.wind].join(',')).join('\r\n');let u=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));let a=document.createElement('a');a.href=u;a.download='golf-lab-shots.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
 if (session.pending && records.some(record => record.intervention?.attemptId === session.pending.attemptId)) {
   session.pending = null;
   delete session.draft;
   persistSession();
 }
-if (session.pending && session.draft) applyState(session.draft);
+if (session.pending && session.draft) {
+  applyState(session.draft);
+  session.pending.entered ??= state.shot !== null || state.height !== '不明' || state.dist !== '不明';
+}
 else {
   const latest = records.findLast(record => record.intervention?.sessionId === session.id);
   if (latest) applyState(latest);
   if (session.mode === 'course') delete state.practice;
 }
+$('backup').onclick = () => {
+  const blob = new Blob([JSON.stringify({ version: '0.6.1', records, session }, null, 2)],
+    { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'golf-lab-backup.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
 dict();
 log();
 render();
