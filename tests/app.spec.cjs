@@ -7,7 +7,12 @@ const { resolve } = require('node:path');
 const root = resolve(__dirname, '..');
 const original = '10fd6724375ec824b8f5a36f970c18d0fac3c007';
 const phaseOne = 'd3e60a9f0e46ff91b68e76a74528118124baef9c';
+const phaseTwo = 'ad2378584855a0c6b00056211b3c5b78787eacc1';
 const types = {
+  'data/physics.js': 'text/javascript; charset=utf-8',
+  'data/interventions.js': 'text/javascript; charset=utf-8',
+  'engine/intervention-session.js': 'text/javascript; charset=utf-8',
+  'engine/intervention-view.js': 'text/javascript; charset=utf-8',
   'index.html': 'text/html; charset=utf-8',
   'app.js': 'text/javascript; charset=utf-8',
   'pwa.js': 'text/javascript; charset=utf-8',
@@ -53,6 +58,7 @@ const appTest = test.extend({
         url: `http://127.0.0.1:${server.address().port}/golf-lab/`,
         useOriginal: value => { revision = value ? original : null; },
         usePhaseOne: value => { revision = value ? phaseOne : null; },
+        usePhaseTwo: value => { revision = value ? phaseTwo : null; },
         disconnect: () => { online = false; },
         failIcon: () => { missingIcon = true; },
       });
@@ -168,10 +174,10 @@ appTest('ZIPのv0.4から更新しても履歴が残り旧キャッシュが消�
   expect(await page.evaluate(() => caches.keys())).toContain('driver-lab-v040');
   site.useOriginal(false);
   await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
-  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/^driver-lab:.*:050$/)]);
+  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/^driver-lab:.*:060$/)]);
   await page.reload();
   await ready(page);
-  await expect(page.getByText('GOLF LAB / v0.5.0')).toBeVisible();
+  await expect(page.getByText('GOLF LAB / v0.6.0')).toBeVisible();
   await expect(page.locator('#log')).toContainText('プッシュスライス');
 });
 
@@ -198,11 +204,85 @@ appTest('公開済みv0.4.1から更新しても履歴とオフライン診断�
   expect(await page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:041$/)]);
   site.usePhaseOne(false);
   await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
-  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:050$/)]);
+  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:060$/)]);
   site.disconnect();
   await context.setOffline(true);
   await page.reload();
   await ready(page);
   await expect(page.locator('#log')).toContainText('プッシュスライス');
   await expect(page.locator('#result')).toContainText('原因仮説の上位候補');
+});
+
+appTest('対策をオフラインで記録・再診断し、打点なしで改善を再確認', async ({ page, context, site }) => {
+  await page.goto(site.url);
+  await ready(page);
+  site.disconnect();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('#practice-inputs')).toBeHidden();
+  const start = page.getByRole('button', { name: 'この対策を試す' });
+  await start.tap();
+  await expect(page.locator('#trial-panel')).toContainText('次のショットを入力');
+  await page.reload();
+  await expect(page.locator('#trial-panel')).toContainText('次のショットを入力');
+  for (let index = 0; index < 2; index++) {
+    if (index) await page.getByRole('button', { name: '同じ対策でもう一球' }).tap();
+    await choose(page, 4);
+    await page.getByRole('button', { name: '対策後の球を記録' }).tap();
+    await expect(page.locator('#trial-summary')).toContainText('改善');
+    await expect(page.locator('#trial-summary')).toContainText('原因仮説の再評価');
+  }
+  await expect(page.locator('#trial-summary')).toContainText('改善が複数球に再現');
+  await page.reload();
+  await expect(page.locator('#trial-summary')).toContainText('改善が複数球に再現');
+  await expect(page.locator('#log li')).toHaveCount(2);
+  const history = await page.evaluate(() => JSON.parse(localStorage.getItem('driverlab03')));
+  expect(history.map(record => [record.shot, record.intervention.id, record.intervention.outcome]))
+    .toEqual([[4,'IA02','改善'],[4,'IA02','改善']]);
+  await page.locator('#undo').tap();
+  await expect(page.locator('#trial-summary')).toContainText('改善 1球');
+});
+
+appTest('練習モードで任意計測と複数基準球を登録し、風の変化を記録する', async ({ page, site }) => {
+  await page.goto(site.url);
+  await page.getByRole('button', { name: '練習モード' }).tap();
+  await page.locator('#practice-inputs > summary').tap();
+  await page.locator('#practice-strike').selectOption('ヒール');
+  await page.locator('#practice-face').fill('4');
+  await page.locator('#practice-face').press('Tab');
+  await page.locator('#practice-path').fill('1');
+  await page.locator('#practice-path').press('Tab');
+  await page.locator('#measured-support > summary').tap();
+  await expect(page.locator('#measured-support')).toContainText('支持 正のフェイストゥパス');
+  await page.getByRole('button', { name: 'この対策を試す' }).tap();
+  await choose(page, 8);
+  await page.getByRole('button', { name: '入力を基準球に追加' }).tap();
+  await expect(page.locator('#trial-panel')).toContainText('基準 2 球');
+  await page.getByRole('button', { name: '対策を試して次の球を入力' }).tap();
+  await choose(page, 4);
+  await page.getByLabel('風が変化した').check();
+  await page.getByRole('button', { name: '対策後の球を記録' }).tap();
+  await expect(page.locator('#trial-summary')).toContainText('判断不能');
+  const [record] = await page.evaluate(() => JSON.parse(localStorage.getItem('driverlab03')));
+  expect(record.intervention.baseline).toHaveLength(2);
+  expect(record.intervention.baseline[0].practice).toEqual({ strike: 'ヒール', face: 4, path: 1 });
+});
+
+appTest('v0.5の履歴からv0.6へオフラインで更新する', async ({ page, context, site }) => {
+  site.usePhaseTwo(true);
+  await page.goto(site.url);
+  await ready(page);
+  await page.locator('#save').tap();
+  expect(await page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:050$/)]);
+  site.usePhaseTwo(false);
+  await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
+  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:060$/)]);
+  site.disconnect();
+  await context.setOffline(true);
+  await page.reload();
+  await ready(page);
+  await expect(page.locator('#log')).toContainText('プッシュスライス');
+  await expect(page.getByRole('button', { name: 'この対策を試す' })).toBeVisible();
+  const [record] = await page.evaluate(() => JSON.parse(localStorage.getItem('driverlab03')));
+  expect(record.intervention).toBeUndefined();
 });

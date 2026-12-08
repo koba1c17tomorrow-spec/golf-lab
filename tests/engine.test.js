@@ -69,17 +69,17 @@ test('テンプラとトップでは方向由来の候補を抑え、上下接�
     const result = model({ height, dist: '短い' });
     assert.equal(result.top[0].id, expected);
     assert.ok(!ids(result).includes('F03'));
-    assert.equal(advice({ height }).id, 'tee');
+    assert.equal(advice({ height }).id, height === 'テンプラ' ? 'IA06' : 'IA07');
   }
   assert.notEqual(physicalCauses.find(item => item.id === 'A01').description,
     physicalCauses.find(item => item.id === 'B03').description);
 });
 
 test('左右両方のミス、強風、情報不足、通常弾道の応急助言', () => {
-  assert.equal(advice({ repeat: '左右にばらつく' }).id, 'alignment');
+  assert.equal(advice({ repeat: '左右にばらつく' }).id, 'IA03');
   const windy = model({ shot: 8, wind: '強風あり' });
   assert.ok(windy.candidates.every(item => item.rating === '条件付きで整合'));
-  assert.equal(advice({ wind: '強風あり' }).id, 'external');
+  assert.equal(advice({ wind: '強風あり' }).id, 'IA01');
   const unknown = model({ shot: null, height: '不明', dist: '不明' });
   assert.equal(unknown.top.length, 0);
   assert.ok(unknown.notes.some(note => note.includes('高さ不明')));
@@ -120,5 +120,78 @@ test('公開する実行時モジュールがService Workerのプリキャッシ
   for (const file of ['data/causes.js', 'data/drills.js', 'data/glossary.js', 'data/sources.js',
     'engine/diagnosis.js', 'engine/recommendation.js', 'engine/result-view.js']) {
     assert.ok(sw.includes("'" + file + "'"), file);
+  }
+});
+
+test('物理的な排他・補完・条件付き両立を判定し、同一経路の重複を防ぐ', async () => {
+  const { physicalEdges, relation, observationNodes } = await import('../data/physics.js');
+  for (const [a,b] of [['I01','I02'],['A01','A02'],['I03','I05'],['S01','S02']]) {
+    assert.equal(relation(a,b).type, '排他');
+  }
+  for (const [a,b] of [['A01','S01'],['L02','O01'],['I03','S01'],['F03','S03'],['V02','O01']]) {
+    assert.equal(relation(a,b).type, '同一因果経路');
+  }
+  assert.equal(relation('F03','S04').type, '条件付き両立');
+  assert.match(relation('I01','I03').condition, /ヒール下側/);
+  assert.equal(relation('F01','V01').type, '補完');
+  const all = new Set([...physicalCauses, ...observationNodes].map(item => item.id));
+  const checked = new Set();
+  function visit(id, path) {
+    assert.ok(!path.has(id), '物理経路は循環しない');
+    if (checked.has(id)) return;
+    for (const edge of physicalEdges.filter(item => item.from === id)) {
+      assert.ok(all.has(edge.to) && edge.condition && edge.sourceIds.every(id => sources.some(source => source.id === id)));
+      visit(edge.to, new Set([...path, id]));
+    }
+    checked.add(id);
+  }
+  for (const edge of physicalEdges) {
+    assert.ok(all.has(edge.from));
+    visit(edge.from, new Set());
+  }
+  const result = model({ shot: 8, height: '吹け上がる', dist: '短い' });
+  for (const item of result.combinations) {
+    assert.ok(['補完','条件付き両立'].includes(relation(...item.components).type));
+  }
+  assert.deepEqual(result.alternatives.map(item => item.id), ['F03','I01']);
+});
+
+test('方向・高さ・距離が不明なら検証行動を強制せず、成功しなかった対策はその回だけ順位を下げる', () => {
+  const unknown = { ...base, shot: null, height: '不明', dist: '不明' };
+  const diagnosis = diagnose(unknown);
+  assert.equal(diagnosis.top.length, 0);
+  assert.equal(recommend(unknown, diagnosis).id, 'observe');
+  assert.equal(recommend(base, diagnose(base)).id, 'IA02');
+  const records = [{ intervention: { id: 'IA02', sessionId: 'a', outcome: '変化なし' } }];
+  assert.notEqual(recommend(base, diagnose(base), { records, sessionId: 'a' }).id, 'IA02');
+  assert.equal(recommend(base, diagnose(base), { records, sessionId: 'b' }).id, 'IA02');
+});
+
+test('客観比較で逆ミス・交絡・混合・複数球での改善を区別する', async () => {
+  const { evaluateAttempt, reviewAttempts } = await import('../engine/intervention-session.js');
+  const after = fields => ({ ...base, ...fields });
+  assert.equal(evaluateAttempt([base], after({ shot: 0 })), '逆方向のミス');
+  assert.equal(evaluateAttempt([base], after({ shot: 4 })), '改善');
+  assert.equal(evaluateAttempt([base], after({ shot: 4 }), { fatigue: true }), '判断不能');
+  assert.equal(evaluateAttempt([base], after({ shot: 4, dist: '短い' })), '判断不能');
+  assert.equal(evaluateAttempt([base], base), '変化なし');
+  assert.equal(evaluateAttempt([after({ shot: 4 })], base), '悪化');
+  const records = ['改善','改善','悪化'].map(outcome => ({ intervention: { id: 'IA02', sessionId: 'a', outcome } }));
+  assert.equal(reviewAttempts(records.slice(0, 1), 'a', 'IA02').reproducible, false);
+  assert.equal(reviewAttempts(records.slice(0, 2), 'a', 'IA02').reproducible, true);
+  assert.equal(reviewAttempts(records, 'a', 'IA02').reproducible, false);
+});
+
+test('対策データの原因・ドリル・用語・確認済み出典の参照が正しい', async () => {
+  const { interventions, interventionById } = await import('../data/interventions.js');
+  assert.ok(interventions.length >= 30);
+  assert.equal(interventionById.size, interventions.length);
+  for (const item of interventions) {
+    assert.ok(['A','B','C'].includes(item.interventionLevel));
+    assert.ok(item.targetCauseIds.every(id => causes.some(cause => cause.id === id)), item.id);
+    assert.ok(item.practiceDrillIds.every(id => drills.some(drill => drill.id === id)));
+    assert.ok(item.glossaryIds.every(id => Object.hasOwn(glossary, id)));
+    assert.ok(item.sourceIds.every(id => sources.some(source => source.id === id && source.status !== '未確認')));
+    for (const key of ['action','conditions','expectedChanges','worseningSigns','resetMethod']) assert.ok(item[key]);
   }
 });
