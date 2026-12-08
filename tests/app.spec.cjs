@@ -286,3 +286,22 @@ appTest('v0.5の履歴からv0.6へオフラインで更新する', async ({ pag
   const [record] = await page.evaluate(() => JSON.parse(localStorage.getItem('driverlab03')));
   expect(record.intervention).toBeUndefined();
 });
+
+appTest('変化なしでは別の対策を提示し、逆方向のミスでは戻し方を示す', async ({ page, site }) => {
+  await page.goto(site.url);
+  const start = page.getByRole('button', { name: 'この対策を試す' });
+  await expect(start).toHaveAttribute('data-intervention', 'IA02');
+  await start.tap();
+  await choose(page, 8);
+  await page.getByRole('button', { name: '対策後の球を記録' }).tap();
+  await expect(page.locator('#trial-summary')).toContainText('変化なし');
+  await expect(start).not.toHaveAttribute('data-intervention', 'IA02');
+  await page.getByRole('button', { name: '同じ対策でもう一球' }).tap();
+  await choose(page, 0);
+  await page.getByRole('button', { name: '対策後の球を記録' }).tap();
+  await expect(page.locator('#trial-summary')).toContainText('逆方向のミス');
+  await expect(page.locator('#trial-summary')).toContainText('変更を戻す方法');
+  await expect(page.getByRole('button', { name: '同じ対策でもう一球' })).toHaveCount(0);
+  await page.getByRole('button', { name: '新しい検証セッション' }).tap();
+  await expect(page.locator('#log')).toContainText('対策：フェースを先に合わせる（逆方向のミス）');
+});

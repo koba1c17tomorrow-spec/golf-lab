@@ -45,9 +45,10 @@ export function evaluateAttempt(baseline, after, factors = {}) {
   return comparisons.every(result => result === judgment) ? judgment || '判断不能' : '判断不能';
 }
 
-export function reviewAttempts(records, sessionId, interventionId) {
+export function reviewAttempts(records, sessionId, interventionId, comparisonId) {
   const trials = records.filter(record =>
-    record.intervention?.sessionId === sessionId && record.intervention.id === interventionId);
+    record.intervention?.sessionId === sessionId && record.intervention.id === interventionId &&
+    (comparisonId === undefined || record.intervention.comparisonId === comparisonId));
   const results = trials.map(record => record.intervention.outcome);
   const improved = results.filter(value => value === '改善').length;
   const noChange = results.filter(value => value === '変化なし').length;

@@ -4,7 +4,7 @@ import { measurementEvidence, outcomes, reviewAttempts } from './intervention-se
 import { practiceRecommendations, reviewOnlyRecommendations } from './recommendation.js';
 import { mark, references, termButton } from './result-view.js';
 
-const shotLabel = shot => `${names[shot.shot] || '方向不明'} ／ ${shot.height} ／ 距離：${shot.dist}`;
+export const shotLabel = shot => `${names[shot.shot] || '方向不明'} ／ ${shot.height} ／ 距離：${shot.dist}`;
 
 function measurementLabel(practice) {
   if (!practice) return '';
@@ -61,7 +61,7 @@ function pendingView(pending, item, mode) {
   </section>`;
 }
 
-function comparisonView(last, review, namesById, current) {
+function comparisonView(last, review, namesById) {
   const item = interventionById.get(last.intervention.id);
   const { baseline, outcome, factors } = last.intervention;
   const targetNames = item.targetCauseIds.map(id => namesById.get(id)).filter(Boolean).join('、');
@@ -74,7 +74,7 @@ function comparisonView(last, review, namesById, current) {
   const afterCandidates = new Set(diagnose(last).candidates.map(cause => cause.id));
   const remaining = item.targetCauseIds.filter(id => afterCandidates.has(id)).map(id => namesById.get(id));
   const absent = item.targetCauseIds.filter(id => beforeCandidates.has(id) && !afterCandidates.has(id)).map(id => namesById.get(id));
-  const retry = current && !review.adverse ? '<button data-trial="repeat">同じ対策でもう一球</button>' : '';
+  const retry = !review.adverse ? '<button data-trial="repeat">同じ対策でもう一球</button>' : '';
   return `<section id="trial-summary" aria-label="対策前後の比較">
     <h3>対策前後の比較</h3>
     <p><strong>${item.name} · ${outcome}</strong></p>
@@ -96,12 +96,21 @@ function comparisonView(last, review, namesById, current) {
   </section>`;
 }
 
+export function historyDetail(record) {
+  const item = interventionById.get(record.intervention?.id);
+  if (!item) return '';
+  const { baseline, outcome } = record.intervention;
+  return `<details><summary>対策：${item.name}（${outcome}）</summary>
+    <p>基準 ${baseline.length} 球</p><ol>${baseline.map(shot => `<li>${shotLabel(shot)}${measurementLabel(shot.practice)}</li>`).join('')}</ol>
+    <p>対策後 ${shotLabel(record)}</p>${measurementLabel(record.practice)}</details>`;
+}
+
 export function renderTrial(state, diagnosis, session, records, namesById) {
   const pending = session.pending && interventionById.get(session.pending.interventionId);
   if (pending) return pendingView(session.pending, pending, session.mode);
   const last = records.findLast(record => record.intervention?.sessionId === session.id);
   const evidence = session.mode === 'practice' ? measurementEvidence(state.practice) : [];
-  return `${last ? comparisonView(last, reviewAttempts(records, session.id, last.intervention.id), namesById, true) : ''}
+  return `${last ? comparisonView(last, reviewAttempts(records, session.id, last.intervention.id, last.intervention.comparisonId), namesById) : ''}
     ${evidence.length ? `<details id="measured-support"><summary>任意計測による支持・反証</summary>
       <ul>${evidence.map(item => `<li>${mark(item.description)} ${item.support ? '支持 ' + namesById.get(item.support) : ''}
         ${item.conflict || item.conflicts ? '反証候補 ' + (item.conflicts || [item.conflict]).map(id => namesById.get(id)).join('、') : ''}</li>`).join('')}</ul>

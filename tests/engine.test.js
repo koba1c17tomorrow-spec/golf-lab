@@ -118,7 +118,8 @@ test('原因・エッジ・ドリル・用語・出典が一意で、参照先�
 test('公開する実行時モジュールがService Workerのプリキャッシュに含まれる', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   for (const file of ['data/causes.js', 'data/drills.js', 'data/glossary.js', 'data/sources.js',
-    'engine/diagnosis.js', 'engine/recommendation.js', 'engine/result-view.js']) {
+    'engine/diagnosis.js', 'engine/recommendation.js', 'engine/result-view.js',
+    'data/physics.js', 'data/interventions.js', 'engine/intervention-session.js', 'engine/intervention-view.js']) {
     assert.ok(sw.includes("'" + file + "'"), file);
   }
 });
@@ -180,6 +181,10 @@ test('客観比較で逆ミス・交絡・混合・複数球での改善を区�
   assert.equal(reviewAttempts(records.slice(0, 1), 'a', 'IA02').reproducible, false);
   assert.equal(reviewAttempts(records.slice(0, 2), 'a', 'IA02').reproducible, true);
   assert.equal(reviewAttempts(records, 'a', 'IA02').reproducible, false);
+  const separate = records.slice(0, 2).map((record, index) => ({
+    intervention: { ...record.intervention, comparisonId: String(index) },
+  }));
+  assert.equal(reviewAttempts(separate, 'a', 'IA02', '0').reproducible, false);
 });
 
 test('対策データの原因・ドリル・用語・確認済み出典の参照が正しい', async () => {
