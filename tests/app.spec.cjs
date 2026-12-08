@@ -8,6 +8,7 @@ const root = resolve(__dirname, '..');
 const original = '10fd6724375ec824b8f5a36f970c18d0fac3c007';
 const phaseOne = 'd3e60a9f0e46ff91b68e76a74528118124baef9c';
 const phaseTwo = 'ad2378584855a0c6b00056211b3c5b78787eacc1';
+const phaseThree = '1fa28d2a47b7dd9b0741212d14e1e2e419548660';
 const types = {
   'data/physics.js': 'text/javascript; charset=utf-8',
   'data/interventions.js': 'text/javascript; charset=utf-8',
@@ -35,7 +36,11 @@ const appTest = test.extend({
     let revision = null;
     let online = true;
     let missingIcon = false;
-    const server = createServer((req, res) => {
+    let iconGate;
+    let releaseIcon;
+    let iconRequested;
+    const iconRequest = new Promise(resolve => { iconRequested = resolve; });
+    const server = createServer(async (req, res) => {
       const path = new URL(req.url, 'http://localhost').pathname;
       const file = path === '/golf-lab/' ? 'index.html' : path.slice('/golf-lab/'.length);
       if (!online || (missingIcon && file === 'icon-512.png')) {
@@ -45,6 +50,10 @@ const appTest = test.extend({
       if (!path.startsWith('/golf-lab/') || !Object.hasOwn(types, file)) {
         res.writeHead(404).end();
         return;
+      }
+      if (file === 'icon-512.png' && iconGate) {
+        iconRequested();
+        await iconGate;
       }
       const body = revision
         ? execFileSync('git', ['show', `${revision}:${file}`], { cwd: root })
@@ -59,10 +68,15 @@ const appTest = test.extend({
         useOriginal: value => { revision = value ? original : null; },
         usePhaseOne: value => { revision = value ? phaseOne : null; },
         usePhaseTwo: value => { revision = value ? phaseTwo : null; },
+        usePhaseThree: value => { revision = value ? phaseThree : null; },
         disconnect: () => { online = false; },
         failIcon: () => { missingIcon = true; },
+        holdIcon: () => { iconGate = new Promise(resolve => { releaseIcon = resolve; }); },
+        iconRequest,
+        releaseIcon: () => releaseIcon?.(),
       });
     } finally {
+      releaseIcon?.();
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
     }
@@ -76,6 +90,7 @@ const ready = page => expect(page.locator('#offline-status')).toHaveText('オフ
 appTest('9種類の球筋、高さと距離、原因ツリーと用語', async ({ page, site }) => {
   await page.goto(site.url);
   await expect(page.locator('#shots button')).toHaveCount(9);
+  await page.locator('#height').getByRole('button', { name: '通常', exact: true }).tap();
   for (const [index, name] of names.entries()) {
     await choose(page, index);
     await expect(page.locator('#shots button[aria-pressed=true]')).toHaveText(new RegExp(name));
@@ -117,6 +132,7 @@ appTest('記録の永続化、傾向分析、取り消し、CSV出力', async ({
   const csv = readFileSync(path, 'utf8');
   expect(csv).toMatch(/^\uFEFF日時,球筋,高さ,距離,再現性,風\r\n/);
   expect(csv.match(/プッシュスライス/g)).toHaveLength(3);
+  page.once('dialog', dialog => dialog.accept());
   await page.locator('#undo').tap();
   await page.reload();
   await expect(page.locator('#log > li')).toHaveCount(2);
@@ -142,7 +158,7 @@ appTest('サブディレクトリでオフライン再読込・診断・記録',
   await page.reload();
   await ready(page);
   await choose(page, 0);
-  await expect(page.locator('#result')).toContainText('プルフック × 通常');
+  await expect(page.locator('#result')).toContainText('プルフック × 不明');
   await page.locator('#save').tap();
   await page.reload();
   await expect(page.locator('#log')).toContainText('プルフック');
@@ -174,10 +190,10 @@ appTest('ZIPのv0.4から更新しても履歴が残り旧キャッシュが消�
   expect(await page.evaluate(() => caches.keys())).toContain('driver-lab-v040');
   site.useOriginal(false);
   await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
-  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/^driver-lab:.*:060$/)]);
+  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/^driver-lab:.*:061$/)]);
   await page.reload();
   await ready(page);
-  await expect(page.getByText('GOLF LAB / v0.6.0')).toBeVisible();
+  await expect(page.getByText('GOLF LAB / v0.6.1')).toBeVisible();
   await expect(page.locator('#log')).toContainText('プッシュスライス');
 });
 
@@ -188,7 +204,7 @@ appTest('iPhone相当の縦画面で横スクロールなし、主要タップ�
     const dimensions = await page.evaluate(() => ({
       width: document.documentElement.clientWidth,
       content: document.documentElement.scrollWidth,
-      shortest: Math.min(...Array.from(document.querySelectorAll('#shots button, #height button, #show-result, #save, .term'), button => button.getBoundingClientRect().height)),
+      shortest: Math.min(...Array.from(document.querySelectorAll('#shots button, #height button, #show-result, #save, .term'), button => button.getBoundingClientRect().height).filter(Boolean)),
     }));
     expect(dimensions.width).toBe(width);
     expect(dimensions.content).toBe(width);
@@ -204,7 +220,7 @@ appTest('公開済みv0.4.1から更新しても履歴とオフライン診断�
   expect(await page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:041$/)]);
   site.usePhaseOne(false);
   await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
-  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:060$/)]);
+  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:061$/)]);
   site.disconnect();
   await context.setOffline(true);
   await page.reload();
@@ -220,11 +236,14 @@ appTest('対策をオフラインで記録・再診断し、打点なしで改�
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator('#practice-inputs')).toBeHidden();
+  await choose(page, 8);
   const start = page.getByRole('button', { name: 'この対策を試す' });
   await start.tap();
   await expect(page.locator('#trial-panel')).toContainText('次のショットを入力');
   await page.reload();
   await expect(page.locator('#trial-panel')).toContainText('次のショットを入力');
+  await expect(page.locator('#save')).toBeDisabled();
+  await expect(page.getByRole('button', { name: '対策後の球を記録' })).toBeDisabled();
   for (let index = 0; index < 2; index++) {
     if (index) await page.getByRole('button', { name: '同じ対策でもう一球' }).tap();
     await choose(page, 4);
@@ -233,18 +252,22 @@ appTest('対策をオフラインで記録・再診断し、打点なしで改�
     await expect(page.locator('#trial-summary')).toContainText('原因仮説の再評価');
   }
   await expect(page.locator('#trial-summary')).toContainText('改善が複数球に再現');
+  await expect(page.locator('#result')).toContainText('「フェースを先に合わせる」を続け');
+  await expect(page.getByRole('button', { name: '同じ対策でもう一球' })).toHaveCount(0);
   await page.reload();
   await expect(page.locator('#trial-summary')).toContainText('改善が複数球に再現');
   await expect(page.locator('#log > li')).toHaveCount(2);
   const history = await page.evaluate(() => JSON.parse(localStorage.getItem('driverlab03')));
   expect(history.map(record => [record.shot, record.intervention.id, record.intervention.outcome]))
     .toEqual([[4,'IA02','改善'],[4,'IA02','改善']]);
+  page.once('dialog', dialog => dialog.accept());
   await page.locator('#undo').tap();
   await expect(page.locator('#trial-summary')).toContainText('改善 1球');
 });
 
 appTest('練習モードで任意計測と複数基準球を登録し、風の変化を記録する', async ({ page, site }) => {
   await page.goto(site.url);
+  await choose(page, 8);
   await page.getByRole('button', { name: '練習モード' }).tap();
   await page.locator('#practice-inputs > summary').tap();
   await page.locator('#practice-strike').selectOption('ヒール');
@@ -276,12 +299,13 @@ appTest('v0.5の履歴からv0.6へオフラインで更新する', async ({ pag
   expect(await page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:050$/)]);
   site.usePhaseTwo(false);
   await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
-  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:060$/)]);
+  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:061$/)]);
   site.disconnect();
   await context.setOffline(true);
   await page.reload();
   await ready(page);
   await expect(page.locator('#log')).toContainText('プッシュスライス');
+  await choose(page, 8);
   await expect(page.getByRole('button', { name: 'この対策を試す' })).toBeVisible();
   const [record] = await page.evaluate(() => JSON.parse(localStorage.getItem('driverlab03')));
   expect(record.intervention).toBeUndefined();
@@ -289,19 +313,121 @@ appTest('v0.5の履歴からv0.6へオフラインで更新する', async ({ pag
 
 appTest('変化なしでは別の対策を提示し、逆方向のミスでは戻し方を示す', async ({ page, site }) => {
   await page.goto(site.url);
+  await choose(page, 8);
   const start = page.getByRole('button', { name: 'この対策を試す' });
   await expect(start).toHaveAttribute('data-intervention', 'IA02');
   await start.tap();
   await choose(page, 8);
   await page.getByRole('button', { name: '対策後の球を記録' }).tap();
   await expect(page.locator('#trial-summary')).toContainText('変化なし');
-  await expect(start).not.toHaveAttribute('data-intervention', 'IA02');
+  await expect(start).toBeVisible();
   await page.getByRole('button', { name: '同じ対策でもう一球' }).tap();
   await choose(page, 0);
   await page.getByRole('button', { name: '対策後の球を記録' }).tap();
   await expect(page.locator('#trial-summary')).toContainText('逆方向のミス');
   await expect(page.locator('#trial-summary')).toContainText('変更を戻す方法');
   await expect(page.getByRole('button', { name: '同じ対策でもう一球' })).toHaveCount(0);
+  await expect(start).toHaveCount(0);
+  await page.getByRole('button', { name: '変更前の状態に戻した' }).tap();
+  await expect(start).toBeVisible();
   await page.getByRole('button', { name: '新しい検証セッション' }).tap();
   await expect(page.locator('#log')).toContainText('対策：フェースを先に合わせる（逆方向のミス）');
+});
+
+appTest('v0.6.0から対策履歴と入力途中の球を引き継ぎ、オフラインで完了する', async ({ page, context, site }) => {
+  site.usePhaseThree(true);
+  await page.goto(site.url);
+  await ready(page);
+  const start = page.getByRole('button', { name: 'この対策を試す' });
+  await start.tap();
+  await choose(page, 4);
+  await page.getByRole('button', { name: '対策後の球を記録' }).tap();
+  await page.getByRole('button', { name: '同じ対策でもう一球' }).tap();
+  await choose(page, 4);
+  const prior = await page.evaluate(() => localStorage.getItem('driverlab03'));
+  site.usePhaseThree(false);
+  await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
+  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:061$/)]);
+  site.disconnect();
+  await context.setOffline(true);
+  await page.reload();
+  await ready(page);
+  expect(await page.evaluate(() => localStorage.getItem('driverlab03'))).toBe(prior);
+  await expect(page.locator('[data-shot="4"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '対策後の球を記録' }).tap();
+  await expect(page.locator('#trial-summary')).toContainText('改善が複数球に再現');
+});
+
+appTest('初期状態と削除取り消しで記録を守り、JSONに対策履歴を出力できる', async ({ page, site }, testInfo) => {
+  await page.goto(site.url);
+  await expect(page.locator('#save')).toBeDisabled();
+  await expect(page.locator('#undo')).toBeDisabled();
+  await expect(page.locator('#result')).toContainText('観測から比較できる症状が不足');
+  await choose(page, 8);
+  await page.locator('#show-result').tap();
+  await expect(page.locator('#analysis-tree')).not.toHaveAttribute('open', '');
+  await page.getByRole('button', { name: 'この対策を試す' }).tap();
+  await expect(page.locator('#shot-heading')).toHaveText('対策後の球を入力');
+  await choose(page, 4);
+  await page.locator('#show-result').tap();
+  await page.getByRole('button', { name: '対策後の球を記録' }).tap();
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.locator('#undo').tap();
+  await expect(page.locator('#log > li')).toHaveCount(1);
+  const downloaded = page.waitForEvent('download');
+  await page.locator('#backup').tap();
+  const file = testInfo.outputPath('backup.json');
+  await (await downloaded).saveAs(file);
+  const backup = JSON.parse(readFileSync(file, 'utf8'));
+  expect(backup.version).toBe('0.6.1');
+  expect(backup.records[0].intervention.outcome).toBe('改善');
+});
+
+appTest('代表16ケースの観測・仮説・次の一打が画面で整合する', async ({ page, site }) => {
+  await page.goto(site.url);
+  const height = value => page.locator('#height').getByRole('button', { name: value, exact: true }).tap();
+  await height('通常');
+  const expectations = [
+    'フェースを先に合わせる', '握る前にフェースをセットする', 'フェースを先に合わせる',
+    'フェースを先に合わせる', '通常のセットアップを維持', 'フェースを先に合わせる',
+    'フェースを先に合わせる', '握る前にフェースをセットする', 'フェースを先に合わせる',
+  ];
+  for (const [index, action] of expectations.entries()) {
+    await choose(page, index);
+    await expect(page.locator('#result b').first()).toHaveText(names[index] + ' × 通常');
+    await expect(page.locator('#result > .action')).toContainText(action);
+  }
+  const heightCases = [
+    ['テンプラ','クラウン付近への接触','テンプラ時のティー高さ'],
+    ['トップ・チョロ','下端の薄い接触','トップ時のティー高さ'],
+    ['吹け上がる','スピン過多','ボール位置を再現する'],
+    ['失速・落下','スピン不足','ボール位置を再現する'],
+  ];
+  await page.locator('#unknown').tap();
+  for (const [value, cause, action] of heightCases) {
+    await height(value);
+    await expect(page.locator('#analysis-tree')).toContainText(cause);
+    await expect(page.locator('#result > .action')).toContainText(action);
+  }
+  await height('通常');
+  await choose(page, 8);
+  await page.locator('#repeat').getByRole('button', { name: '左右にばらつく' }).tap();
+  await expect(page.locator('#result > .action')).toContainText('足と肩の基準をそろえる');
+  await page.locator('#wind').getByRole('button', { name: '強風あり' }).tap();
+  await expect(page.locator('#result > .action')).toContainText('風と目標線を決める');
+  await page.locator('#wind').getByRole('button', { name: '弱風・不明' }).tap();
+  await page.locator('#repeat').getByRole('button', { name: '単発・不明' }).tap();
+  await height('不明');
+  await page.locator('#unknown').tap();
+  await expect(page.locator('#result > .action')).toContainText('見えた項目を記録する');
+  await expect(page.getByRole('button', { name: 'この対策を試す' })).toHaveCount(0);
+});
+
+appTest('初回プリキャッシュの途中では準備中を表示する', async ({ page, site }) => {
+  site.holdIcon();
+  await page.goto(site.url);
+  await site.iconRequest;
+  await expect(page.locator('#offline-status')).toContainText('オフライン準備中');
+  site.releaseIcon();
+  await ready(page);
 });

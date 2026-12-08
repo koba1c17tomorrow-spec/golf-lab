@@ -39,7 +39,7 @@ export function recommend(input, diagnosis, { records = [], sessionId, resetAtte
         (input.shot === latest.shot && input.height === latest.height && input.dist === latest.dist &&
           input.repeat === latest.repeat && input.wind === latest.wind))) {
     return {
-      id: 'maintain-intervention', action: previous.name + 'を続け、ほかの項目はそのままにしてください。',
+      id: 'maintain-intervention', action: '「' + previous.name + '」を続け、ほかの項目はそのままにしてください。',
       reason: '同じ基準と比べて複数球で改善しました。', supports: '改善と原因の関係は引き続き観察します。',
       reset: previous.resetMethod, management,
     };

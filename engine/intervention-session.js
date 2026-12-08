@@ -57,7 +57,15 @@ export function reviewAttempts(records, sessionId, interventionId, comparisonId)
   const noChange = results.filter(value => value === '変化なし').length;
   const failed = results.filter(value => ['変化なし','悪化','逆方向のミス'].includes(value)).length;
   const adverse = results.some(adverseOutcome);
-  const reproducible = improved >= 2 && failed === 0;
+  const cohorts = new Map();
+  for (const record of trials) {
+    const { comparisonId: key, outcome } = record.intervention;
+    if (!cohorts.has(key)) cohorts.set(key, []);
+    cohorts.get(key).push(outcome);
+  }
+  const reproducible = [...cohorts.values()].some(group =>
+    group.filter(value => value === '改善').length >= 2 &&
+    group.every(value => value === '改善' || value === '判断不能'));
   return { trials, improved, noChange, failed, adverse, reproducible };
 }
 

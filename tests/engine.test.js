@@ -164,10 +164,11 @@ test('方向・高さ・距離が不明なら検証行動を強制せず、成�
   assert.equal(recommend(unknown, diagnosis).id, 'observe');
   assert.equal(recommend(base, diagnose(base)).id, 'IA02');
   const records = [{ intervention: { id: 'IA02', sessionId: 'a', outcome: '変化なし' } }];
-  assert.notEqual(recommend(base, diagnose(base), { records, sessionId: 'a' }).id, 'IA02');
+  assert.equal(recommend(base, diagnose(base), { records, sessionId: 'a' }).id, 'IA02');
+  assert.notEqual(recommend(base, diagnose(base), { records: [...records, ...records], sessionId: 'a' }).id, 'IA02');
   assert.equal(recommend(base, diagnose(base), { records, sessionId: 'b' }).id, 'IA02');
   const top = { ...base, height: 'トップ・チョロ' };
-  const repeated = ['IA07','IA10'].map(id => ({ intervention: { id, sessionId: 'a', outcome: '変化なし' } }));
+  const repeated = ['IA07','IA07','IA10','IA10'].map(id => ({ intervention: { id, sessionId: 'a', outcome: '変化なし' } }));
   assert.equal(recommend(top, diagnose(top), { records: repeated, sessionId: 'a' }).id, 'observe');
   assert.equal(recommend(top, diagnose(top), { records: repeated, sessionId: 'b' }).id, 'IA07');
 });
@@ -203,4 +204,27 @@ test('対策データの原因・ドリル・用語・確認済み出典の参�
     assert.ok(item.sourceIds.every(id => sources.some(source => source.id === id && source.status !== '未確認')));
     for (const key of ['action','conditions','expectedChanges','worseningSigns','resetMethod']) assert.ok(item[key]);
   }
+});
+
+test('限定した再試行、悪化からの復帰、再現後の維持、複合仮説の照合', async () => {
+  const { targetCauseIds } = await import('../engine/recommendation.js');
+  const { canRetry, reviewAttempts } = await import('../engine/intervention-session.js');
+  const ids = targetCauseIds({ top: [{ id: 'S01' }, { id: 'F01+I01', components: ['F01','I01'] }] });
+  assert.deepEqual([...ids], ['S01','F01','I01']);
+  const make = (outcome, index, comparisonId = 'one') => ({
+    ...base, intervention: { id: 'IA02', sessionId: 'a', attemptId: String(index), comparisonId, outcome },
+  });
+  const bad = [make('逆方向のミス', 1)];
+  assert.equal(recommend(base, diagnose(base), { records: bad, sessionId: 'a' }).id, 'reset');
+  assert.notEqual(recommend(base, diagnose(base), { records: bad, sessionId: 'a', resetAttemptId: '1' }).id, 'reset');
+  const good = [make('改善', 1), make('改善', 2)];
+  assert.equal(recommend(base, diagnose(base), { records: good, sessionId: 'a' }).id, 'maintain-intervention');
+  const wind = { ...base, wind: '強風あり' };
+  assert.equal(recommend(wind, diagnose(wind), { records: good, sessionId: 'a' }).id, 'IA01');
+  assert.ok(!canRetry(reviewAttempts(good, 'a', 'IA02')));
+  const unknown = [make('判断不能', 1), make('判断不能', 2), make('判断不能', 3)];
+  assert.ok(!canRetry(reviewAttempts(unknown, 'a', 'IA02')));
+  assert.notEqual(recommend(base, diagnose(base), { records: unknown, sessionId: 'a' }).id, 'IA02');
+  const separate = [make('改善', 1), make('改善', 2, 'two')];
+  assert.equal(reviewAttempts(separate, 'a', 'IA02').reproducible, false);
 });
