@@ -1,5 +1,5 @@
-import { interventions } from '../data/interventions.js';
-import { reviewAttempts } from './intervention-session.js';
+import { interventionById, interventions } from '../data/interventions.js';
+import { adverseOutcome, maxTrials, reviewAttempts } from './intervention-session.js';
 
 const management = '危険なホールでは、普段のキャリーで安全な着地点を狙えるクラブ（FW・UTなど）を選ぶこともできます。';
 const stageBReviewOnly = new Set(['IB05','IB06','IB07','IB08','IB09']);
@@ -16,7 +16,34 @@ function recommendation(item) {
   };
 }
 
-export function recommend(input, diagnosis, { records = [], sessionId } = {}) {
+export function targetCauseIds(diagnosis) {
+  return new Set(diagnosis.top.flatMap(hypothesis => hypothesis.components || [hypothesis.id]));
+}
+
+export function recommend(input, diagnosis, { records = [], sessionId, resetAttemptId } = {}) {
+  const latest = sessionId && records.findLast(record => record.intervention?.sessionId === sessionId);
+  const trial = latest?.intervention;
+  const previous = interventionById.get(trial?.id);
+  if (previous && adverseOutcome(trial.outcome) && trial.attemptId !== resetAttemptId) {
+    return {
+      id: 'reset', action: previous.resetMethod, reason: '前回の変更後に球筋が悪化したか、反対側へ外れました。',
+      supports: '元の状態に戻した後、球筋を観察します。この結果だけで原因は決まりません。',
+      reset: previous.resetMethod, management,
+    };
+  }
+  if (previous && trial.outcome === '改善' &&
+      reviewAttempts(records, sessionId, trial.id, trial.comparisonId).reproducible &&
+      !previous.contraindications.some(id => diagnosis.observation.symptoms.has(id)) &&
+      !diagnosis.observation.strongWind && !diagnosis.observation.contact &&
+      !diagnosis.observation.mixed && (diagnosis.observation.normal ||
+        (input.shot === latest.shot && input.height === latest.height && input.dist === latest.dist &&
+          input.repeat === latest.repeat && input.wind === latest.wind))) {
+    return {
+      id: 'maintain-intervention', action: previous.name + 'を続け、ほかの項目はそのままにしてください。',
+      reason: '同じ基準と比べて複数球で改善しました。', supports: '改善と原因の関係は引き続き観察します。',
+      reset: previous.resetMethod, management,
+    };
+  }
   const { normal, contact, strongWind, mixed, start, symptoms, height } = diagnosis.observation;
   if (normal || !symptoms.size) {
     return normal ? {
@@ -39,21 +66,22 @@ export function recommend(input, diagnosis, { records = [], sessionId } = {}) {
   }
   const preferred = strongWind ? 'IA01' : contact ? (height === 'sky' ? 'IA06' : 'IA07') :
     mixed ? 'IA03' : start ? 'IA02' : ['low','high','balloon','drop'].includes(height) ? 'IA05' : null;
-  const completedA = new Set(records.filter(record => record.intervention?.sessionId === sessionId &&
-    record.intervention.id.startsWith('IA') && ['変化なし','悪化','逆方向のミス'].includes(record.intervention.outcome))
-    .map(record => record.intervention.id));
+  const targets = targetCauseIds(diagnosis);
+  const reviews = new Map(eligible.map(item => [item.id, reviewAttempts(records, sessionId, item.id)]));
+  const completedA = eligible.filter(item => item.interventionLevel === 'A' &&
+    (reviews.get(item.id).noChange >= 2 || reviews.get(item.id).adverse)).length;
 
   const scored = eligible.map((item, order) => {
-    const review = reviewAttempts(records, sessionId, item.id);
-    const diagnosticMatch = item.targetCauseIds.some(id => diagnosis.top.some(hypothesis => hypothesis.id === id));
-    let score = (item.interventionLevel === 'A' && completedA.size < 2 ? 4 : 0) +
+    const review = reviews.get(item.id);
+    const diagnosticMatch = item.targetCauseIds.some(id => targets.has(id));
+    let score = (item.interventionLevel === 'A' && completedA < 2 ? 4 : 0) +
       Number(item.id === preferred) * (strongWind || contact ? 8 : 3) + Number(diagnosticMatch) -
-      review.failed * 9 - Number(review.adverse) * 3 - Number(review.reproducible) * 2 - order / 100;
+      review.noChange * 2 - review.trials.length * 0.25 - order / 100;
     if (input.repeat === '同じミス頻発' && item.interventionLevel === 'A' && !review.failed) score += 1;
-    return { item, score, failed: review.failed };
+    return { item, score, eligible: !review.adverse && review.noChange < 2 && review.trials.length < maxTrials };
   });
   scored.sort((a,b) => b.score - a.score);
-  const next = scored.find(candidate => candidate.failed === 0);
+  const next = scored.find(candidate => candidate.eligible);
   if (next) return recommendation(next.item);
   return {
     id: 'observe', action: '変更を戻し、同じ条件で次の球の出方を観察する。',

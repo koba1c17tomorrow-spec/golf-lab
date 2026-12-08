@@ -1,6 +1,6 @@
 import { interventionById } from '../data/interventions.js';
 import { diagnose, names } from './diagnosis.js';
-import { measurementEvidence, outcomes, reviewAttempts } from './intervention-session.js';
+import { adverseOutcome, canRetry, measurementEvidence, outcomes, reviewAttempts } from './intervention-session.js';
 import { practiceRecommendations, reviewOnlyRecommendations } from './recommendation.js';
 import { mark, references, termButton } from './result-view.js';
 
@@ -56,25 +56,25 @@ function pendingView(pending, item, mode) {
         ${outcomes.map(result => `<option${pending.factors.impression === result ? ' selected' : ''}>${result}</option>`).join('')}
       </select></label>
     </fieldset>
-    <button class="primary" data-trial="record">対策後の球を記録</button>
+    <button class="primary" data-trial="record"${pending.entered ? '' : ' disabled'}>対策後の球を記録</button>
     <button data-trial="cancel">この比較を中止</button>
   </section>`;
 }
 
-function comparisonView(last, review, namesById) {
+function comparisonView(last, review, sessionReview, needsReset, namesById) {
   const item = interventionById.get(last.intervention.id);
   const { baseline, outcome, factors } = last.intervention;
   const targetNames = item.targetCauseIds.map(id => namesById.get(id)).filter(Boolean).join('、');
-  const reasoning = review.reproducible ? '同じ対策で改善が複数球に再現しました。条件をそろえた再確認の候補です。' :
+  const reasoning = review.reproducible ? '同じ対策で改善が複数球に再現しました。いまの変更を維持し、別の変更を重ねずに観察してください。' :
     outcome === '改善' ? 'この球では改善しました。同条件でもう一球試して再現性を確認できます。' :
     outcome === '判断不能' ? '比較できる観測が不足したか、交絡・症状間の相反があります。条件がそろってから再評価してください。' :
     review.noChange >= 2 ? '同じ変更で変化が繰り返し見られないため、このセッションでは別の対策を優先します。' :
-    'このショットでは支持が増えませんでした。変更を戻して別の仮説を比較できます。';
+    'この一打だけでは変更の効果を判断しきれません。';
   const beforeCandidates = new Set(baseline.flatMap(shot => diagnose(shot).candidates.map(cause => cause.id)));
   const afterCandidates = new Set(diagnose(last).candidates.map(cause => cause.id));
   const remaining = item.targetCauseIds.filter(id => afterCandidates.has(id)).map(id => namesById.get(id));
   const absent = item.targetCauseIds.filter(id => beforeCandidates.has(id) && !afterCandidates.has(id)).map(id => namesById.get(id));
-  const retry = !review.adverse ? '<button data-trial="repeat">同じ対策でもう一球</button>' : '';
+  const retry = canRetry(review) && canRetry(sessionReview) ? '<button data-trial="repeat">同じ対策でもう一球</button>' : '';
   return `<section id="trial-summary" aria-label="対策前後の比較">
     <h3>対策前後の比較</h3>
     <p><strong>${item.name} · ${outcome}</strong></p>
@@ -86,12 +86,13 @@ function comparisonView(last, review, namesById) {
     </details>
     <p>同じ対策で比較 ${review.trials.length}球 ／ 改善 ${review.improved}球</p>
     <h4>原因仮説の再評価</h4>
-    <p>${reasoning} 1球で因果関係は確定しません。</p>
+    <p>${reasoning} 結果から原因を確定したり否定したりすることはできません。</p>
     <p class="muted">検証対象 ${targetNames}</p>
     ${remaining.length ? `<p>対策後も症状に整合 ${remaining.join('、')}</p>` : ''}
     ${absent.length ? `<p>対策後に対応症状が観測されなかった候補 ${absent.join('、')}</p>` : ''}
     <p>${mark(item.alternativeExplanations)}</p>
     ${review.adverse ? `<p>変更を戻す方法 ${mark(item.resetMethod)}</p>` : ''}
+    ${needsReset ? '<button class="primary" data-trial="reset">変更前の状態に戻した</button>' : ''}
     ${retry}
   </section>`;
 }
@@ -109,21 +110,31 @@ export function renderTrial(state, diagnosis, session, records, namesById) {
   const pending = session.pending && interventionById.get(session.pending.interventionId);
   if (pending) return pendingView(session.pending, pending, session.mode);
   const last = records.findLast(record => record.intervention?.sessionId === session.id);
+  const trial = last?.intervention;
+  const needsReset = trial && adverseOutcome(trial.outcome) && trial.attemptId !== session.resetAttemptId;
+  const practiceItems = practiceRecommendations(diagnosis);
+  const related = practiceItems.filter(item => item.applicableSymptoms.some(id => diagnosis.observation.symptoms.has(id)));
+  const other = practiceItems.filter(item => !related.includes(item));
+  function practiceItem(item) {
+    const review = reviewAttempts(records, session.id, item.id);
+    return `<details><summary>${item.name}</summary><p>${mark(item.action)}</p>
+        ${interventionDetails(item)}
+        ${!needsReset && canRetry(review) ? `<button data-trial="start" data-intervention="${item.id}">この検証を始める</button>` : ''}</details>`;
+  }
   const evidence = session.mode === 'practice' ? measurementEvidence(state.practice) : [];
-  return `${last ? comparisonView(last, reviewAttempts(records, session.id, last.intervention.id, last.intervention.comparisonId), namesById) : ''}
+  return `${last ? comparisonView(last, reviewAttempts(records, session.id, trial.id, trial.comparisonId), reviewAttempts(records, session.id, trial.id), needsReset, namesById) : ''}
     ${evidence.length ? `<details id="measured-support"><summary>任意計測による支持・反証</summary>
       <ul>${evidence.map(item => `<li>${mark(item.description)} ${item.support ? '支持 ' + namesById.get(item.support) : ''}
         ${item.conflict || item.conflicts ? '反証候補 ' + (item.conflicts || [item.conflict]).map(id => namesById.get(id)).join('、') : ''}</li>`).join('')}</ul>
       </details>` : ''}
     ${session.mode === 'practice' ? `<details id="practice-interventions"><summary>段階C · 練習場での対策・検証</summary>
-      ${practiceRecommendations(diagnosis).map(item => `<details><summary>${item.name}</summary><p>${mark(item.action)}</p>
-        ${interventionDetails(item)}
-        <button data-trial="start" data-intervention="${item.id}">この検証を始める</button></details>`).join('')}
+      ${related.map(practiceItem).join('')}
+      <details id="other-practice-interventions"><summary>その他の練習対策</summary>${other.map(practiceItem).join('')}</details>
     </details>
-    ${reviewOnlyRecommendations(diagnosis).length ? `<details><summary>原因を確認済みの場合に限る段階B</summary>
+    ${!needsReset && reviewOnlyRecommendations(diagnosis).length ? `<details><summary>原因を確認済みの場合に限る段階B</summary>
       ${reviewOnlyRecommendations(diagnosis).map(item => `<details><summary>${item.name}</summary>
         <p>${mark(item.action)}</p>${interventionDetails(item)}
-        <button data-trial="start" data-intervention="${item.id}">成立条件を確認済み・比較を始める</button></details>`).join('')}
+        ${canRetry(reviewAttempts(records, session.id, item.id)) ? `<button data-trial="start" data-intervention="${item.id}">成立条件を確認済み・比較を始める</button>` : ''}</details>`).join('')}
     </details>` : ''}` : ''}
     ${last ? '<button data-trial="new">新しい検証セッション</button>' : ''}`;
 }

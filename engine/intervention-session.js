@@ -1,4 +1,7 @@
 const severe = ['テンプラ','トップ・チョロ'];
+export const adverseOutcome = value => value === '悪化' || value === '逆方向のミス';
+export const maxTrials = 3;
+
 export const outcomes = ['改善','変化なし','悪化','逆方向のミス','判断不能'];
 
 export function snapshot(input) {
@@ -53,9 +56,13 @@ export function reviewAttempts(records, sessionId, interventionId, comparisonId)
   const improved = results.filter(value => value === '改善').length;
   const noChange = results.filter(value => value === '変化なし').length;
   const failed = results.filter(value => ['変化なし','悪化','逆方向のミス'].includes(value)).length;
-  const adverse = results.includes('悪化') || results.includes('逆方向のミス');
+  const adverse = results.some(adverseOutcome);
   const reproducible = improved >= 2 && failed === 0;
   return { trials, improved, noChange, failed, adverse, reproducible };
+}
+
+export function canRetry(review) {
+  return !review.adverse && !review.reproducible && review.noChange < 2 && review.trials.length < maxTrials;
 }
 
 export function measurementEvidence(practice) {
