@@ -1,35 +1,69 @@
-const checks = [
-  ['external', '風向と目標線を確認する。', '風で出球以降の軌道が変わり、構えの基準もずれることがあります。', '外乱や狙いのずれの関与。', '風の読みが外れたら普段の目標の決め方に戻す。', 0, 0, 'D20'],
-  ['face', '構えたフェースを普段の目標線に合わせる。', '同じ方向へ出るときは、構えたフェースが再現しやすい確認点です。', '構えたフェース方向の関与。', '出球が逆へずれたら直前の構えに戻す。', 1, 1, 'D01'],
-  ['alignment', 'ボールの後ろから目標線を見直して構える。', '左右に散る場合は、一方向への修正を加える前に基準をそろえます。', '目標・アライメントのばらつきの関与。', '向きが合わせづらければ普段の構えに戻す。', 1, 0, 'D03'],
-  ['ball', 'ボール位置を普段の位置に戻す。', '位置がずれると入射や接触が変わる場合があります。', 'ボール位置と接触の関与。', '打ちづらければ比較前の位置に戻す。', 1, 1, 'D09'],
-  ['tee', 'ティー高さを普段の高さに戻す。', '上下の接触ミスでは、安定して再現しやすい設定から確認します。', 'ティー高さと上下打点の関与。', '薄い当たりやテンプラが増えれば元の高さに戻す。', 0, 1, 'D08'],
-  ['spacing', 'ボールとの距離を普段の間隔に戻す。', '曲がりに左右の打点が関係している場合、構える距離を確認できます。', '立ち位置と左右打点の関与。', '逆側のミスが増えたら直前の間隔に戻す。', 1, 1, 'D10'],
-  ['effort', '振り幅は変えず、力感だけ少し落とす。', 'キャリー不足が芯外しで起きる場合は、再現できる力感で接触が改善することがあります。', '力感と打点・衝突効率の関与。', 'キャリーや接触が悪化したら元の力感に戻す。', 0, 2, 'D18'],
-];
-const management = '危険なホールでは、普段のキャリーで安全な着地点を狙えるクラブ（FW・UTなど）を選ぶこともできます。';
+import { interventions } from '../data/interventions.js';
+import { reviewAttempts } from './intervention-session.js';
 
-export function recommend(input, diagnosis) {
-  const { normal, contact, strongWind, mixed, start, bend, height, symptoms } = diagnosis.observation;
-  if (normal) {
-    return {
+const management = '危険なホールでは、普段のキャリーで安全な着地点を狙えるクラブ（FW・UTなど）を選ぶこともできます。';
+const stageBReviewOnly = new Set(['IB05','IB06','IB07','IB08','IB09']);
+
+function recommendation(item) {
+  return {
+    ...item,
+    reason: item.explanation,
+    supports: '関連する設定や物理仮説を次の比較候補にできます。' + item.alternativeExplanations,
+    reset: item.resetMethod,
+    drillId: item.practiceDrillIds[0],
+    management,
+    canTry: true,
+  };
+}
+
+export function recommend(input, diagnosis, { records = [], sessionId } = {}) {
+  const { normal, contact, strongWind, mixed, start, symptoms, height } = diagnosis.observation;
+  if (normal || !symptoms.size) {
+    return normal ? {
       id: 'maintain', action: '通常のセットアップを維持する。', reason: '観測した弾道に明確な修正のきっかけがありません。',
       supports: '条件をそろえた複数球で通常の弾道が再現するか確認。', reset: '変更は不要です。', management,
+    } : {
+      id: 'observe', action: '次の球で出球、曲がり、高さ、距離のうち見えた項目を記録する。',
+      reason: '観測から比較できる症状が不足しています。', supports: '観測が増えたら候補を評価します。',
+      reset: '構えと振り方を維持してください。', management,
     };
   }
 
-  const strengths = {
-    external: strongWind ? 12 : 2,
-    face: !mixed && start && !contact ? 7 : 0,
-    alignment: mixed ? 12 : start && !contact ? 5 : 2,
-    ball: !contact && (height === 'low' || height === 'high') ? 6 : 0,
-    tee: contact ? 15 : ['low','high','balloon','drop'].includes(height) ? 8 : 0,
-    spacing: bend && !contact ? 5 : 0,
-    effort: symptoms.has('short') && !contact ? 7 : 0,
-  };
-  if (input.repeat === '同じミス頻発' && strengths.face) strengths.face += 2;
-  if (input.repeat === '高さもばらつく') strengths.tee += 2;
-  const score = ([id, , , , , effort, sideEffect]) => strengths[id] - effort - sideEffect;
-  const [id, action, reason, supports, reset, , , drillId] = [...checks].sort((a, b) => score(b) - score(a))[0];
-  return { id, action, reason, supports, reset, drillId, management };
+  const eligible = interventions.filter(item => item.interventionLevel !== 'C' &&
+    !stageBReviewOnly.has(item.id) && item.applicableSymptoms.some(id => symptoms.has(id)) &&
+    !item.contraindications.some(id => symptoms.has(id)));
+  if (!eligible.length) {
+    return { id: 'observe', action: '目標を一つ選び、同じ構えで次の球を観察する。',
+      reason: '条件に合う小さな変更を選べるだけの観測がありません。', supports: '同じ条件で再現する症状を記録します。',
+      reset: '構えと振り方を維持してください。', management };
+  }
+  const preferred = strongWind ? 'IA01' : contact ? (height === 'sky' ? 'IA06' : 'IA07') :
+    mixed ? 'IA03' : start ? 'IA02' : ['low','high','balloon','drop'].includes(height) ? 'IA05' : null;
+  const completedA = new Set(records.filter(record => record.intervention?.sessionId === sessionId &&
+    record.intervention.id.startsWith('IA') && ['変化なし','悪化','逆方向のミス'].includes(record.intervention.outcome))
+    .map(record => record.intervention.id));
+
+  const scored = eligible.map((item, order) => {
+    const review = reviewAttempts(records, sessionId, item.id);
+    const diagnosticMatch = item.targetCauseIds.some(id => diagnosis.top.some(hypothesis => hypothesis.id === id));
+    let score = (item.interventionLevel === 'A' && completedA.size < 2 ? 4 : 0) +
+      Number(item.id === preferred) * (strongWind || contact ? 8 : 3) + Number(diagnosticMatch) -
+      review.failed * 9 - Number(review.adverse) * 3 - Number(review.reproducible) * 2 - order / 100;
+    if (input.repeat === '同じミス頻発' && item.interventionLevel === 'A' && !review.failed) score += 1;
+    return { item, score };
+  });
+  scored.sort((a,b) => b.score - a.score);
+  return recommendation(scored[0].item);
+}
+
+export function practiceRecommendations(diagnosis) {
+  const matching = interventions.filter(item => item.interventionLevel === 'C' &&
+    item.applicableSymptoms.some(id => diagnosis.observation.symptoms.has(id)));
+  return [...new Set([...matching, ...interventions.filter(item => item.interventionLevel === 'C')])];
+}
+
+export function reviewOnlyRecommendations(diagnosis) {
+  return interventions.filter(item => stageBReviewOnly.has(item.id) &&
+    item.applicableSymptoms.some(id => diagnosis.observation.symptoms.has(id)) &&
+    !item.contraindications.some(id => diagnosis.observation.symptoms.has(id)));
 }
