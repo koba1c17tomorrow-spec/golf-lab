@@ -104,9 +104,9 @@ appTest('記録の永続化、傾向分析、取り消し、CSV出力', async ({
   await page.goto(site.url);
   await choose(page, 8);
   for (let index = 0; index < 3; index++) await page.locator('#save').tap();
-  await expect(page.locator('#log li')).toHaveCount(3);
+  await expect(page.locator('#log > li')).toHaveCount(3);
   await page.reload();
-  await expect(page.locator('#log li')).toHaveCount(3);
+  await expect(page.locator('#log > li')).toHaveCount(3);
   await expect(page.locator('#trend')).toContainText('右曲がりが多い');
   const downloadPromise = page.waitForEvent('download');
   await page.locator('#export').tap();
@@ -119,7 +119,7 @@ appTest('記録の永続化、傾向分析、取り消し、CSV出力', async ({
   expect(csv.match(/プッシュスライス/g)).toHaveLength(3);
   await page.locator('#undo').tap();
   await page.reload();
-  await expect(page.locator('#log li')).toHaveCount(2);
+  await expect(page.locator('#log > li')).toHaveCount(2);
 });
 
 appTest('サブディレクトリでオフライン再読込・診断・記録', async ({ page, context, site }) => {
@@ -235,7 +235,7 @@ appTest('対策をオフラインで記録・再診断し、打点なしで改�
   await expect(page.locator('#trial-summary')).toContainText('改善が複数球に再現');
   await page.reload();
   await expect(page.locator('#trial-summary')).toContainText('改善が複数球に再現');
-  await expect(page.locator('#log li')).toHaveCount(2);
+  await expect(page.locator('#log > li')).toHaveCount(2);
   const history = await page.evaluate(() => JSON.parse(localStorage.getItem('driverlab03')));
   expect(history.map(record => [record.shot, record.intervention.id, record.intervention.outcome]))
     .toEqual([[4,'IA02','改善'],[4,'IA02','改善']]);
