@@ -1,1 +1,62 @@
 *{box-sizing:border-box}body{margin:0;background:#f2f5f2;color:#19372c;font:16px/1.6 -apple-system,BlinkMacSystemFont,'Hiragino Sans',sans-serif}main{max-width:620px;margin:auto;padding:16px 16px 40px}header{background:#173e30;color:white;padding:20px 16px}header div{max-width:588px;margin:auto}h1{font-size:24px;margin:0}h2{font-size:18px;margin:0 0 12px}p{margin:8px 0}small{color:#52665e}header small{color:#c5d9cd}.panel{background:white;border:1px solid #dce5df;border-radius:14px;padding:16px;margin:12px 0}button,select,input{font:inherit}button{cursor:pointer;border:1px solid #b9cbc0;background:white;color:#19372c;border-radius:10px;padding:10px;min-height:44px}button[aria-pressed=true]{background:#e0f1e7;border:2px solid #26724e;font-weight:bold}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.grid button{padding:5px;font-size:12px}.grid svg{width:100%;height:65px;display:block}.opts{display:flex;flex-wrap:wrap;gap:7px}.opts button{font-size:14px;flex:1 1 28%}details{border-top:1px solid #dce5df;padding:12px 0}summary{cursor:pointer;font-weight:bold}summary::marker{color:#26724e}.tag{font-size:12px;color:#52665e;display:block}a{color:#146745} .term{border:0;border-bottom:1px dashed #26724e;border-radius:0;padding:0;min-height:0;color:#146745;background:transparent;font:inherit}dialog{width:min(90%,480px);border:1px solid #b9cbc0;border-radius:14px;padding:20px;color:#19372c}dialog::backdrop{background:#0006}.tree{border-left:2px solid #a4c6b1;padding-left:12px;margin:10px 0}.tree p{font-size:14px}.primary{width:100%;background:#235b40;color:white;border:0}.muted{font-size:13px;color:#52665e}.action{background:#edf5ef;padding:12px;border-radius:10px}#log li{margin:8px 0}nav{display:flex;gap:10px;margin:12px 0}nav a{flex:1;text-align:center}input{width:100%;padding:10px;border:1px solid #b9cbc0;border-radius:8px}
+
+body {
+  -webkit-text-size-adjust: 100%;
+}
+header {
+  padding-top: calc(20px + env(safe-area-inset-top));
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+}
+main {
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+  padding-bottom: calc(40px + env(safe-area-inset-bottom));
+}
+.grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.grid button {
+  padding: 6px 2px;
+  overflow-wrap: anywhere;
+  border-width: 2px;
+}
+.shot-name, .shot-label {
+  display: block;
+}
+.shot-name {
+  font-size: 13px;
+}
+.shot-label {
+  color: #40584b;
+  font-size: 12px;
+  font-weight: normal;
+}
+.target-line {
+  stroke: #718b7c;
+  stroke-dasharray: 4 3;
+}
+.flight-line {
+  fill: none;
+  stroke: #23744a;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.flight-start {
+  fill: #19372c;
+}
+.term {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 3px;
+}
+summary, nav a {
+  min-height: 44px;
+  padding-block: 8px;
+}
+#show-result {
+  margin-top: 12px;
+}
+#result {
+  scroll-margin-top: max(12px, env(safe-area-inset-top));
+}
