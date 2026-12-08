@@ -6,11 +6,19 @@ const { resolve } = require('node:path');
 
 const root = resolve(__dirname, '..');
 const original = '10fd6724375ec824b8f5a36f970c18d0fac3c007';
+const phaseOne = 'd3e60a9f0e46ff91b68e76a74528118124baef9c';
 const types = {
   'index.html': 'text/html; charset=utf-8',
   'app.js': 'text/javascript; charset=utf-8',
   'pwa.js': 'text/javascript; charset=utf-8',
   'sw.js': 'text/javascript; charset=utf-8',
+  'data/causes.js': 'text/javascript; charset=utf-8',
+  'data/drills.js': 'text/javascript; charset=utf-8',
+  'data/glossary.js': 'text/javascript; charset=utf-8',
+  'data/sources.js': 'text/javascript; charset=utf-8',
+  'engine/diagnosis.js': 'text/javascript; charset=utf-8',
+  'engine/recommendation.js': 'text/javascript; charset=utf-8',
+  'engine/result-view.js': 'text/javascript; charset=utf-8',
   'styles.css': 'text/css',
   'manifest.webmanifest': 'application/manifest+json',
   'icon-192.png': 'image/png',
@@ -19,7 +27,7 @@ const types = {
 
 const appTest = test.extend({
   site: async ({}, use) => {
-    let old = false;
+    let revision = null;
     let online = true;
     let missingIcon = false;
     const server = createServer((req, res) => {
@@ -33,8 +41,8 @@ const appTest = test.extend({
         res.writeHead(404).end();
         return;
       }
-      const body = old
-        ? execFileSync('git', ['show', `${original}:${file}`], { cwd: root })
+      const body = revision
+        ? execFileSync('git', ['show', `${revision}:${file}`], { cwd: root })
         : readFileSync(resolve(root, file));
       res.writeHead(200, { 'Content-Type': types[file], 'Cache-Control': 'no-store' }).end(body);
     });
@@ -43,7 +51,8 @@ const appTest = test.extend({
     try {
       await use({
         url: `http://127.0.0.1:${server.address().port}/golf-lab/`,
-        useOriginal: value => { old = value; },
+        useOriginal: value => { revision = value ? original : null; },
+        usePhaseOne: value => { revision = value ? phaseOne : null; },
         disconnect: () => { online = false; },
         failIcon: () => { missingIcon = true; },
       });
@@ -74,11 +83,12 @@ appTest('9種類の球筋、高さと距離、原因ツリーと用語', async (
   await expect(page.locator('#result')).toContainText('プッシュスライス × 低い');
   await expect(page.locator('#result')).toContainText('距離：短い');
   await expect(page.locator('#result')).toContainText('距離不足は芯外しと整合');
-  const details = page.locator('#result details').filter({ hasText: '実効ロフト不足' });
-  await details.locator('summary').tap();
+  await page.locator('#analysis-tree > summary').tap();
+  const details = page.locator('#analysis-tree [data-cause="L01"]');
+  await details.locator(':scope > summary').tap();
   await expect(details).toHaveAttribute('open', '');
   await expect(details).toContainText('動作・設定の仮説');
-  await page.locator('#result').getByRole('button', { name: 'フェイストゥパス', exact: true }).tap();
+  await page.locator('#result').getByRole('button', { name: 'フェイストゥパス', exact: true }).first().tap();
   await expect(page.getByRole('dialog')).toContainText('フェース角−クラブパス');
   await page.getByRole('button', { name: '閉じる' }).tap();
   await expect(page.getByRole('dialog')).toBeHidden();
@@ -130,6 +140,16 @@ appTest('サブディレクトリでオフライン再読込・診断・記録',
   await page.locator('#save').tap();
   await page.reload();
   await expect(page.locator('#log')).toContainText('プルフック');
+  await page.locator('#practice-drills > summary').tap();
+  await page.locator('#all-drills > summary').tap();
+  await page.locator('#drill-D14 > summary').tap();
+  await expect(page.locator('#drill-D14')).toContainText('成功判定');
+  await page.locator('#drill-D14').getByRole('button', { name: '背屈', exact: true }).first().tap();
+  await expect(page.getByRole('dialog')).toContainText('手の甲側');
+  await page.getByRole('button', { name: '閉じる' }).tap();
+  await page.locator('#drill-D14 [data-source-link]').first().tap();
+  await expect(page.locator('#diagnosis-sources')).toHaveAttribute('open', '');
+  await expect(page.locator('#source-strike')).toContainText('本文確認');
   expect(foreign).toEqual([]);
 });
 
@@ -148,10 +168,10 @@ appTest('ZIPのv0.4から更新しても履歴が残り旧キャッシュが消�
   expect(await page.evaluate(() => caches.keys())).toContain('driver-lab-v040');
   site.useOriginal(false);
   await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
-  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/^driver-lab:.*:041$/)]);
+  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/^driver-lab:.*:050$/)]);
   await page.reload();
   await ready(page);
-  await expect(page.getByText('GOLF LAB / v0.4.1')).toBeVisible();
+  await expect(page.getByText('GOLF LAB / v0.5.0')).toBeVisible();
   await expect(page.locator('#log')).toContainText('プッシュスライス');
 });
 
@@ -168,4 +188,21 @@ appTest('iPhone相当の縦画面で横スクロールなし、主要タップ�
     expect(dimensions.content).toBe(width);
     expect(dimensions.shortest).toBeGreaterThanOrEqual(44);
   }
+});
+
+appTest('公開済みv0.4.1から更新しても履歴とオフライン診断が使える', async ({ page, context, site }) => {
+  site.usePhaseOne(true);
+  await page.goto(site.url);
+  await ready(page);
+  await page.locator('#save').tap();
+  expect(await page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:041$/)]);
+  site.usePhaseOne(false);
+  await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
+  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/:050$/)]);
+  site.disconnect();
+  await context.setOffline(true);
+  await page.reload();
+  await ready(page);
+  await expect(page.locator('#log')).toContainText('プッシュスライス');
+  await expect(page.locator('#result')).toContainText('原因仮説の上位候補');
 });

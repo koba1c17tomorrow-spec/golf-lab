@@ -2,7 +2,9 @@
   "name": "golf-lab",
   "private": true,
   "scripts": {
-    "test": "playwright test"
+    "test": "npm run test:engine && npm run test:browser",
+    "test:engine": "node --test tests/engine.test.js",
+    "test:browser": "playwright test"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2"

@@ -2,7 +2,7 @@ name: Test and deploy GOLF LAB
 
 on:
   push:
-    branches: [main, 'phase-1/**']
+    branches: [main, 'phase-1/**', 'feat/phase-2-diagnosis-engine']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -46,6 +46,7 @@ jobs:
         run: |
           mkdir _site
           cp index.html app.js styles.css pwa.js sw.js manifest.webmanifest icon-192.png icon-512.png _site/
+          cp -R data engine _site/
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
