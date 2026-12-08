@@ -9,7 +9,7 @@ export const mark = text => text.replace(termPattern, termButton);
 
 const list = values => `<ul>${values.map(value => `<li>${mark(value)}</li>`).join('')}</ul>`;
 const sourceNames = new Map(sources.map(source => [source.id, source.name]));
-const references = ids => `<p class="muted">出典・検証設計 ${ids.map(id => `<a href="#source-${id}" data-source-link>${sourceNames.get(id)}</a>`).join(' ／ ')}</p>`;
+export const references = ids => `<p class="muted">出典・検証設計 ${ids.map(id => `<a href="#source-${id}" data-source-link>${sourceNames.get(id)}</a>`).join(' ／ ')}</p>`;
 
 function explanation(item) {
   return `<p>${mark(item.description)}</p>
@@ -17,12 +17,16 @@ function explanation(item) {
       <dt>説明できる症状</dt><dd>${item.supported.map(observationLabel).join('、') || '該当なし'}</dd>
       <dt>説明できない症状</dt><dd>${item.unexplained.map(observationLabel).join('、') || '入力された症状の範囲では該当なし'}</dd>
       ${item.conflicts.length ? `<dt>条件内で逆方向の観測</dt><dd>${item.conflicts.map(observationLabel).join('、')}</dd>` : ''}
+      ${item.pairing ? `<dt>組み合わせの関係</dt><dd>${item.pairing}</dd>` : ''}
       ${item.applicabilityConditions.length ? `<dt>成立条件</dt><dd>${list(item.applicabilityConditions)}</dd>` : ''}
       ${item.courseChecks ? `<dt>コース上の確認</dt><dd>${list(item.courseChecks)}</dd>` : ''}
       <dt>検証方法</dt><dd>${list(item.verificationMethods)}</dd>
       <dt>仮説を弱める観測</dt><dd>${list(item.refutationConditions)}</dd>
       ${item.sideEffects ? `<dt>修正の副作用</dt><dd>${list(item.sideEffects)}</dd>` : ''}
-    </dl>${references(item.sourceIds)}`;
+    </dl>${references(item.sourceIds)}
+    ${item.paths?.length ? `<details><summary>条件付きの物理経路</summary>
+      ${item.paths.map(path => `<p>${path.from} → ${path.to === 'O01' ? '弾道・キャリー' : path.to} · ${mark(path.condition)}</p>${references(path.sourceIds)}`).join('')}
+    </details>` : ''}`;
 }
 
 function movement({ motion, edge }) {
@@ -71,7 +75,7 @@ function drillDetails(drill, recommended) {
     ${references(drill.sourceIds)}</details>`;
 }
 
-export function renderResult(input, diagnosis, advice) {
+export function renderResult(input, diagnosis, advice, trial = {}) {
   const { top, candidates, evaluations, notes, combinations, observation } = diagnosis;
   const drillIds = new Set(observation.normal ? [] : [
     advice.drillId, ...candidates.slice(0, 4).flatMap(cause => cause.practiceDrillIds),
@@ -82,21 +86,26 @@ export function renderResult(input, diagnosis, advice) {
   const uncertain = evaluations.filter(item => !candidates.includes(item));
   return `<h2>診断結果</h2>
     <p><b>${names[input.shot] || '方向不明'} × ${input.height}</b> <span class="muted">距離：${input.dist}</span></p>
-    <div class="action">
-      <h3>次のショットで試すこと</h3><p>${mark(advice.action)}</p>
-      <details><summary>理由と戻し方</summary><dl class="explanation">
+    ${trial.pending ? '' : `<div class="action">
+      <h3>次のショットで試すこと</h3>
+      ${advice.interventionLevel ? `<p class="tag">段階${advice.interventionLevel} · ${advice.name}</p>` : ''}
+      <p>${mark(advice.action)}</p>
+      ${advice.canTry ? `<button class="primary" data-trial="start" data-intervention="${advice.id}">この対策を試す</button>` : ''}
+      <details><summary>理由と戻し方</summary>${trial.adviceDetails || `<dl class="explanation">
         <dt>なぜ試すか</dt><dd>${mark(advice.reason)}</dd>
         <dt>改善した場合に支持される仮説</dt><dd>${mark(advice.supports)}</dd>
         <dt>悪化時の戻し方</dt><dd>${mark(advice.reset)}</dd>
-      </dl><p>${advice.management}</p></details>
-    </div>
+      </dl>`}<p>${advice.management}</p></details>
+    </div>`}
+    ${trial.flow || ''}
     <h3>原因仮説の上位候補</h3>
     <p class="muted">評価は観測症状の説明力です。発生確率は表示しません。</p>
     ${top.length ? `<ul class="top-hypotheses">${top.map(item => `<li>${item.name} <span class="tag">${item.rating}</span></li>`).join('')}</ul>` :
       '<p>観測から優先できる候補はありません。</p>'}
     <details id="analysis-tree"><summary>技術ばらしツリー・競合仮説</summary>
       <h3>原因ツリー</h3>
-      <p class="tag">L2–L3 物理・インパクト・外乱の仮説</p>
+      <p><strong>観測</strong> ${diagnosis.observed.join('、') || '方向・高さ・距離を入力すると比較できます。'}</p>
+      <p class="tag">L2–L3 条件付きの物理・インパクト・外乱の仮説</p>
       ${notes.map(note => `<p>${mark(note)}</p>`).join('')}
       ${combinations.length ? `<h4>組み合わせ候補</h4>${combinations.map(causeDetails).join('')}` : ''}
       ${candidates.length ? `<h4>個別候補</h4>${candidates.map(causeDetails).join('')}` : ''}

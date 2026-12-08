@@ -101,3 +101,41 @@ summary, nav a {
   background: #f2f5f2;
   font-size: 12px;
 }
+
+#mode-controls {
+  margin-block: 12px;
+}
+#shot-input {
+  scroll-margin-top: max(12px, env(safe-area-inset-top));
+}
+.trial-factors {
+  margin: 10px 0;
+  border: 1px solid #b9cbc0;
+  border-radius: 8px;
+}
+.trial-factors label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.trial-factors input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.practice-fields {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.practice-fields select, .trial-factors select {
+  min-height: 44px;
+  max-width: 100%;
+}
+.practice-fields select {
+  width: 100%;
+}
+#trial-panel .primary, #trial-panel button + button {
+  margin-block: 6px;
+}
